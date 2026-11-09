@@ -1,7 +1,10 @@
-# Sync design: getting the bills off the device
+# Sync design: replication between devices
 
-Written 2026-11-09. Nothing here is built. This is the document to argue with
-before any of it is.
+Written 2026-11-09, **premise corrected the same day** after the first draft
+guessed wrong about what was wanted. The original version designed one-way
+backup. The actual requirement is that each device works on its own and
+reconciles bills, menu and settings whenever there is internet. That is
+replication, which is a larger thing, and section 1 now says so.
 
 Phase 1 was built on "no server, no internet, nothing leaves the device", and
 `PLAN.md` §8 put sync out of scope on purpose. This reverses that, so it is
@@ -9,30 +12,49 @@ worth saying plainly what problem it solves and what it costs.
 
 ---
 
-## 1. What this is for, and what it is not
+## 1. What this is for
 
-The real risk is already written down. `CA_REVIEW.md` §5 names it: if this
-phone is lost, dropped or stolen, every bill the restaurant has issued is
-gone, and the GST record goes with it. The nightly backup helps only if
-somebody has been copying the file off the device, which nobody does.
+Two different things were being confused, and they are worth separating
+before anything else, because they cost very different amounts.
 
-That risk is solved by **getting each bill into the cloud shortly after it is
-rung up**. It is not solved by two tills agreeing with each other.
+**Backup** is one-way. Each bill is copied to the cloud shortly after it is
+rung up, and nothing ever comes back down. It solves the risk `CA_REVIEW.md`
+§5 names: if this phone is lost, dropped or stolen, every bill the restaurant
+has issued is gone, and the GST record with it. It needs no conflict rules,
+because nothing on the device is ever overwritten by something remote.
 
-So the first decision, and the one everything else follows from:
+**Replication** is two-way. Every device holds a full copy, works on its own
+with no internet, and reconciles with the others when there is some. It
+solves a different problem: two tills during a rush, or a tablet at the
+counter and a phone at the gate, each able to sell and each seeing the same
+menu and prices. It costs conflict rules, because two devices can change the
+same menu item while neither can see the other.
 
-> **Decision 1. One-way push of bills to Firestore comes first. A second till
-> comes later, if at all.**
+**The requirement is replication.** So:
 
-One-way push is backup, and it is also the foundation that multi-device sync
-would be built on, so it is not throwaway work. It cannot corrupt local data,
-because nothing flows down. It needs no conflict resolution, because bills
-are immutable once written. And it delivers the whole of the risk reduction
-on its own.
+> **Decision 1. Full replication, built bills-first in two layers.**
+>
+> **Layer A, bills upward.** Bills are immutable once written, so they cannot
+> conflict: this is pure append, and it is also the whole of the data-loss
+> risk.
+>
+> **Layer B, menu, settings and staff in both directions.** These are
+> mutable, so this is the layer that needs a conflict rule and most of the
+> care.
 
-Building two-way sync first would mean conflict rules, a merge strategy and a
-much larger surface, in exchange for a feature nobody has asked for yet:
-there is one till.
+Bills-first is sequencing, not a smaller version of the request. Layer A is a
+strict subset of layer B's machinery: the same queue, the same auth, the same
+rules, the same target. Nothing built for it is thrown away. It is first
+because it is the part where getting it wrong loses a tax record, and because
+layer B is unusable without the account and rules that layer A establishes.
+
+**One consequence that cannot be deferred.** A second till makes
+`CA_REVIEW.md` §2 load-bearing: each device keeps its own invoice series
+(`A/2627/000123`, `B/2627/000041`), because the alternative is a server
+assigning numbers, which stops a till with no internet from billing at all.
+The CA review is parked, which is fine while there is one device. **It stops
+being fine the day a second device issues a real bill**, and that one
+question should be answered before then rather than after.
 
 ## 2. What was checked today
 
@@ -147,6 +169,55 @@ easier answer when the CA eventually asks. **This choice is permanent:** a
 Firestore database's location cannot be changed after it is created, so it is
 worth getting right on the first attempt rather than discovering it later.
 
+**Decision 11. Layer B resolves conflicts by last write wins, per whole
+record, on a server timestamp.**
+
+Two devices edit the same item offline; one of them has to lose. Whole-record
+last-write-wins is predictable and explainable to the owner: the most recent
+edit is the one that survives. Per-field merging sounds kinder and is worse,
+because its failure mode is an item with one device's name and the other's
+price, which nobody chose and nobody notices.
+
+The timestamp is assigned by the server, not by the device. Till clocks drift
+and are set by hand, and a device a day fast would otherwise win every
+argument for ever.
+
+**Decision 12. Nothing is ever deleted, so there are no tombstones.**
+
+The menu already deactivates rather than deletes, as `menu_repository` says
+at the top, and bills already cannot be removed. That is the single biggest
+simplification available to a replication design and this app has it for
+free, because it was built that way for tax reasons rather than for sync.
+
+**Decision 13. Down-sync is a pull with a cursor, not a live listener.**
+
+A listener keeps a connection open and reacts in seconds, which sounds right
+until you remember what this device is: a till that is offline for hours,
+then on wifi for minutes. A pull on launch, on resume, and on an interval
+matches that, uses a predictable number of reads, and has no behaviour that
+only shows up when the connection drops mid-stream. Menu changes do not need
+to arrive in seconds.
+
+**Decision 14. Staff records replicate. Lockout state does not.**
+
+A new cashier should appear on the other till. A lockout should not: it is
+about a person standing at one physical device, and replicating it would let
+somebody lock a cashier out of every till in the building from one of them,
+mid-service.
+
+The cost is honest and worth stating: an attacker with two devices gets two
+lockout budgets instead of one, so a 4-digit PIN is somewhat weaker across
+several tills than on one. With 5 attempts before a lockout that is 10 guesses
+out of 10,000 rather than 5, which is a trade worth making against the
+alternative of a remote denial of service on the till.
+
+**Decision 15. Bills still never come down.**
+
+Layer B is two-way for menu, settings and staff. It is not two-way for bills.
+A bill belongs to the device that issued it and its number comes from that
+device's series. Other devices may read bills for reports, but nothing writes
+a bill it did not ring up, and the rules already refuse it.
+
 ## 4. What it costs
 
 Firestore's free Spark tier gives 50,000 reads, 20,000 writes and 20,000
@@ -217,16 +288,47 @@ pattern phase 1 used.
 | 4 | Settings card: account, last push, queue depth. Sign in and out. | The owner can see whether backup is working. |
 | 5 | Backfill of existing bills, batched and rate limited. | An existing database can be brought up to date without hitting a quota. |
 | 6 | Airplane mode run: bill for a day offline, then reconnect. | The queue survives, drains in order, and nothing is lost or doubled. |
+| **Layer B** | | |
+| 7 | Menu and settings upward, reusing the queue. The drainer's entity filter widens past bills. | A menu edit on one device reaches the cloud. |
+| 8 | Pull with a cursor, applied into SQLite inside a transaction. | A menu edit made on device A appears on device B. |
+| 9 | Last-write-wins on a server timestamp, with the losing edit logged. | Two offline edits to one item resolve the same way every time, and the owner can see what happened. |
+| 10 | Staff records replicate, lockout state does not. | A cashier added on one till can sign in at the other; a lockout at one does not travel. |
+| 11 | Two devices, two series, a day of billing on both. | No duplicate invoice numbers, no lost bills, and reports that agree. |
 
-Milestone 1 needs no Firebase account, so it can start immediately and is
-where most of the logic lives.
+Milestones 1 to 3a needed no Firebase account and are done. Everything from
+2b onwards needs the project. Layer B should not start until layer A has run
+on a real device for a few days: a replication bug found on top of an
+unproven transport is two problems being debugged at once.
 
-## 8. What I need from you before milestone 2
+## 8. Answered 2026-11-09
 
-1. **Who owns the Firebase project?** It should be an account the restaurant
-   or you controls permanently, not one tied to a personal login that might
-   be lost.
-2. **Confirm Decision 1**: backup first, second till later or never. If you
-   actually want two tills soon, say so now, because it changes the data
-   model and brings `CA_REVIEW.md` §2 back onto the critical path.
-3. **Confirm the region**, since it cannot be changed afterwards.
+| # | Question | Answer |
+| --- | --- | --- |
+| 1 | Who owns the Firebase project? | **A dedicated Google account for the project**, not a personal login. Add the restaurant as a second owner once it exists: this account holds the only off-device copy of their tax records. |
+| 2 | Backup, or replication? | **Replication.** Each device works on its own and reconciles bills, menu and settings when there is internet. Section 1 is rewritten around this; it was the one thing the first draft got wrong. |
+| 3 | Which region? | **`asia-south1`, Mumbai.** Permanent once the database is created. |
+
+### Still open, and now on a clock
+
+**`CA_REVIEW.md` §2: is one invoice series per device acceptable?** Parked
+while there is one till, and fine there. It becomes load-bearing the day a
+second device issues a real bill, because that is the point at which two
+series exist in the outlet's records. Worth answering during layer A rather
+than during layer B.
+
+### What 2b needs from the console
+
+About five minutes, and only you can do it:
+
+1. Create the project on the dedicated account.
+2. Enable Firestore in **`asia-south1`**. This cannot be changed later.
+3. Enable Email/Password authentication and create one account for the outlet.
+4. Register an Android app with the applicationId `com.deeptaai.restaurant_pos`
+   and download `google-services.json`. It is already gitignored.
+
+Then one thing neither of us has planned for yet: **the rules read a custom
+claim, `outletId`, and a custom claim cannot be set from the app.** It needs
+a trusted environment, which means either a one-off Node script run with a
+service-account key, or a Cloud Function. The script is simpler and is what I
+would write. The service-account key is a real secret and is already
+gitignored; it must not go near the repository or the APK.

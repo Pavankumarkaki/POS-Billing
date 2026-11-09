@@ -94,11 +94,13 @@ class OutboxDrainer {
 
   /// Which kinds of entry this drainer sends.
   ///
-  /// Bills only, by default, because SYNC.md decision 1 sends bills upward
-  /// and nothing else. `menu_repository` writes to the same outbox, so
-  /// without this filter every menu edit would reach a target that has
-  /// nowhere to put it. Those rows stay queued, unsent, for whichever phase
-  /// learns to send them.
+  /// Bills only, by default, because that is SYNC.md's layer A.
+  ///
+  /// The goal is full replication, so this filter widens at milestone 7 to
+  /// carry menu and settings changes as well. Until then `menu_repository`
+  /// writes to the same outbox and those rows would reach a target with
+  /// nowhere to put them, so they stay queued and unsent rather than being
+  /// refused and skipped.
   final Set<AuditEntity> entities;
 
   /// opIds the target has refused. Kept for this run only, so they are
