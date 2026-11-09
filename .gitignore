@@ -13,6 +13,14 @@ android/key.properties
 *.jks
 *.keystore
 
+# Firebase, when sync lands. google-services.json is not a hard secret, since
+# it ships inside the APK, but it names the project and the repository is
+# public. A service-account key genuinely is a secret and must never appear.
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+**/firebase_options.dart
+*service-account*.json
+
 # Never commit secrets or signing material
 *.p12
 *.pem
