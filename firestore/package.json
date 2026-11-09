@@ -1,0 +1,14 @@
+{
+  "name": "lekka-firestore-rules",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Security rules tests. Node only: the Flutter app gains no dependency from this.",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-lekka \"node --test\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.0.0"
+  }
+}

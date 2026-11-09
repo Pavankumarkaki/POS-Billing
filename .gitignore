@@ -26,6 +26,14 @@ ios/Runner/GoogleService-Info.plist
 *.pem
 secrets/
 
+# Firestore rules tests. Node tooling, not part of the Flutter build.
+firestore/node_modules/
+firestore/package-lock.json
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
 # IDE / OS
 .idea/
 *.iml

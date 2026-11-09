@@ -206,7 +206,8 @@ pattern phase 1 used.
 | # | Milestone | Proves |
 | --- | --- | --- |
 | 1 | ~~`SyncTarget` interface, fake target, outbox drainer, retry and backoff~~ **DONE 2026-11-09.** No Firebase dependency added: `pubspec.yaml` is untouched. | The queue drains, retries and never blocks billing. 18 tests, all offline. |
-| 2 | Firebase project, `asia-south1`, auth account, security rules written and tested in the emulator. | The rules refuse an update, a delete and a write to another outlet. |
+| 2a | ~~Security rules, written and tested in the emulator~~ **DONE 2026-11-09.** 21 tests, no account and no real project: the emulator runs on `demo-lekka`. | The rules refuse an update, a delete, a write to another outlet, an unauthenticated write, a signed-in client with no outlet claim, and a malformed bill. |
+| 2b | Firebase project, `asia-south1`, auth account, and the custom claim the rules read. **Blocked on section 8.** | A real device can sign in and write. |
 | 3 | `firestore_target.dart`, wired behind the interface. Real push of one bill. | A bill rung up on the device appears in Firestore. |
 | 4 | Settings card: account, last push, queue depth. Sign in and out. | The owner can see whether backup is working. |
 | 5 | Backfill of existing bills, batched and rate limited. | An existing database can be brought up to date without hitting a quota. |

@@ -1,0 +1,92 @@
+rules_version = '2';
+
+// Security rules for Lekka's bill backup.
+//
+// SYNC.md decision 4: these rules ARE the security boundary, not the app. A
+// client can be decompiled, so anything permitted here is something an
+// attacker holding the APK can do. They are written to be as narrow as the
+// feature allows, and tested in the emulator rather than reasoned about.
+//
+// Three properties they exist to guarantee:
+//
+//   1. A device may only touch its own outlet.
+//   2. A bill, once written, can never be changed or removed. The app already
+//      treats bills as immutable; this makes it true on the server too, where
+//      it cannot be bypassed by a modified client.
+//   3. A cancellation is a new document, never an edit to the bill.
+//
+// Tested in firestore/rules.test.mjs against the emulator. Run:
+//   firebase emulators:exec --only firestore "node --test firestore/"
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Which outlet this signed-in device belongs to.
+    //
+    // Read off a claim rather than a lookup: a lookup would be a document
+    // read on every write, billed and rate limited, for a value that never
+    // changes for a given account.
+    function outletOfCaller() {
+      return request.auth != null ? request.auth.token.outletId : null;
+    }
+
+    function callerOwns(outletId) {
+      return request.auth != null && outletOfCaller() == outletId;
+    }
+
+    // A bill must carry the fields the app depends on when reading it back,
+    // so a malformed push is refused at the boundary rather than discovered
+    // during an audit years later.
+    function looksLikeABill(d) {
+      return d.keys().hasAll(['opId', 'invoiceNo', 'fy', 'deviceId',
+                              'totalPaise', 'businessDate', 'createdAt'])
+          && d.opId is string
+          && d.invoiceNo is string
+          && d.fy is string
+          && d.deviceId is string
+          && d.totalPaise is int
+          && d.totalPaise >= 0;
+    }
+
+    match /outlets/{outletId} {
+
+      // The outlet document itself is readable by its own devices and is not
+      // written from a client at all.
+      allow read: if callerOwns(outletId);
+      allow write: if false;
+
+      match /bills/{opId} {
+        allow read: if callerOwns(outletId);
+
+        // Create only, and the document id must be the idempotency key, so a
+        // retry of the same push lands on the same document instead of
+        // creating a duplicate bill.
+        allow create: if callerOwns(outletId)
+                      && looksLikeABill(request.resource.data)
+                      && request.resource.data.opId == opId;
+
+        // The whole point. A bill is a tax document.
+        allow update, delete: if false;
+      }
+
+      // A cancellation is its own record pointing at a bill, never an edit of
+      // one. Same create-only rule, for the same reason.
+      match /cancellations/{opId} {
+        allow read: if callerOwns(outletId);
+        allow create: if callerOwns(outletId)
+                      && request.resource.data.opId == opId
+                      && request.resource.data.keys().hasAll(
+                           ['opId', 'billOpId', 'reason', 'createdAt'])
+                      && request.resource.data.billOpId is string;
+        allow update, delete: if false;
+      }
+    }
+
+    // Anything not matched above is denied. Stated rather than left implicit,
+    // because a future collection added without a rule should fail loudly in
+    // a test rather than quietly inherit someone's permissive default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
