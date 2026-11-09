@@ -257,6 +257,20 @@ card and milestone 6 starts the loop. The screen says so in as many words,
 because a backup that is believed to be automatic and is not is worse than no
 backup at all.
 
+**Decision 19. A claim written down as set is not a claim.**
+
+Added 2026-11-10, after 3b. Milestone 2b recorded the outlet claim as set on
+`admin@lekka.com`. It was not: a read of the account the next day returned no
+custom claims at all, and the device sat on "Signed in, but not linked"
+through any number of Refreshes, correctly. `set-claim.mjs` reads the claim
+back before it reports success precisely so this cannot happen, which means
+the script never ran to completion and the milestone row was written from
+intent rather than from output. The rule this earns: a provisioning step is
+done when something reads it back, not when somebody remembers doing it.
+Every claim in the milestone table below that cannot be checked by a command
+should be treated as unverified until it is.
+
+
 ## 4. What it costs
 
 Firestore's free Spark tier gives 50,000 reads, 20,000 writes and 20,000
@@ -321,9 +335,9 @@ pattern phase 1 used.
 | --- | --- | --- |
 | 1 | ~~`SyncTarget` interface, fake target, outbox drainer, retry and backoff~~ **DONE 2026-11-09.** No Firebase dependency added: `pubspec.yaml` is untouched. | The queue drains, retries and never blocks billing. 18 tests, all offline. |
 | 2a | ~~Security rules, written and tested in the emulator~~ **DONE 2026-11-09.** 21 tests, no account and no real project: the emulator runs on `demo-lekka`. | The rules refuse an update, a delete, a write to another outlet, an unauthenticated write, a signed-in client with no outlet claim, and a malformed bill. |
-| 2b | ~~Firebase project, `asia-south1`, auth account, custom claim~~ **DONE 2026-11-09.** Project `lekka-3bdff`, region verified by reading the database back, rules deployed, `admin@lekka.com` carrying `outletId=outlet-1`. | The project exists and the claim the rules key on is set. |
+| 2b | ~~Firebase project, `asia-south1`, auth account, custom claim~~ **DONE 2026-11-09.** Project `lekka-3bdff`, region verified by reading the database back, rules deployed, `admin@lekka.com` created. The custom claim was recorded here as set on 2026-11-09 and was not: a read of the account on 2026-11-10 returned no claims at all. Set for real on 2026-11-10 and read back. | The project exists and the claim the rules key on is set. |
 | 3a | ~~`firestore_target.dart`, the mapping and the error handling~~ **DONE 2026-11-09.** 15 tests over the pure functions, built from a real repository payload. | A queued bill becomes a document the rules accept, and a Firebase error code is correctly read as retry or refuse. |
-| 3b | Sign-in, the claim, and the `set()` call. **Code ready 2026-11-09; NOT yet proven on a device.** `firebase_auth` added, outlet id read from the claim, Cloud sync screen with a manual "Sync now". 32 new tests, all against fakes. Still "not run": `FirebaseSyncAccountSource.signIn`, `.refresh` and `FirestoreTarget.send`, which need a platform channel. | A bill rung up on the device appears in Firestore. |
+| 3b | ~~Sign-in, the claim, and the `set()` call~~ **DONE 2026-11-10.** `firebase_auth` added, outlet id read from the claim, Cloud sync screen with a manual "Sync now". 32 tests against fakes, and then the real thing: signed in on the device, Refresh picked up the claim, "Sync now" pushed, and a read of `outlets/outlet-1/bills` with the admin key returned 2 documents, `A/2627/000001` and `A/2627/000002`, totals 20000 and 40000 paise, business date 2026-11-09. `FirebaseSyncAccountSource.signIn`, `.refresh` and `FirestoreTarget.send` have now all run on a phone. | A bill rung up on the device appears in Firestore. |
 | 4 | Settings card: account, last push, queue depth. Sign in and out. | The owner can see whether backup is working. |
 | 5 | Backfill of existing bills, batched and rate limited. | An existing database can be brought up to date without hitting a quota. |
 | 6 | Airplane mode run: bill for a day offline, then reconnect. | The queue survives, drains in order, and nothing is lost or doubled. |
