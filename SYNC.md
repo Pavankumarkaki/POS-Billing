@@ -282,7 +282,7 @@ pattern phase 1 used.
 | --- | --- | --- |
 | 1 | ~~`SyncTarget` interface, fake target, outbox drainer, retry and backoff~~ **DONE 2026-11-09.** No Firebase dependency added: `pubspec.yaml` is untouched. | The queue drains, retries and never blocks billing. 18 tests, all offline. |
 | 2a | ~~Security rules, written and tested in the emulator~~ **DONE 2026-11-09.** 21 tests, no account and no real project: the emulator runs on `demo-lekka`. | The rules refuse an update, a delete, a write to another outlet, an unauthenticated write, a signed-in client with no outlet claim, and a malformed bill. |
-| 2b | Firebase project, `asia-south1`, auth account, and the custom claim the rules read. **Blocked on section 8.** | A real device can sign in and write. |
+| 2b | ~~Firebase project, `asia-south1`, auth account, custom claim~~ **DONE 2026-11-09.** Project `lekka-3bdff`, region verified by reading the database back, rules deployed, `admin@lekka.com` carrying `outletId=outlet-1`. | The project exists and the claim the rules key on is set. |
 | 3a | ~~`firestore_target.dart`, the mapping and the error handling~~ **DONE 2026-11-09.** 15 tests over the pure functions, built from a real repository payload. | A queued bill becomes a document the rules accept, and a Firebase error code is correctly read as retry or refuse. |
 | 3b | The `set()` call itself, on a device against a real project. **Blocked on 2b.** Cannot run under `flutter test`: `cloud_firestore` needs a platform channel. | A bill rung up on the device appears in Firestore. |
 | 4 | Settings card: account, last push, queue depth. Sign in and out. | The owner can see whether backup is working. |
@@ -343,19 +343,23 @@ That writes `lib/firebase_options.dart`.
 
 ### Two decisions that come with it
 
-**Initialise with explicit options, and do not add the google-services
-Gradle plugin.**
+**Settled 2026-11-09: explicit options, no google-services plugin.**
 
-`flutterfire configure` will offer to wire `com.google.gms.google-services`
-and drop a `google-services.json` in. Its only job is to turn that file into
-Android resources for a default app initialised with no options. Passing
-`DefaultFirebaseOptions.currentPlatform` to `Firebase.initializeApp` does the
-same job from Dart and needs neither.
+`flutterfire configure --platforms=android` wires
+`com.google.gms.google-services` without asking. It was removed again.
 
-That is worth doing deliberately, because section 2 measured the cost of the
-alternative: the Kotlin Gradle Plugin warning already widened from one plugin
-to two when `firebase_core` arrived, and future Flutter versions will fail to
-build on plugins that apply KGP. Not adding a third is free.
+The first reason given for removing it was wrong and is recorded here so it
+is not repeated: that plugin does **not** apply the Kotlin Gradle Plugin. The
+warning still names `firebase_core, workmanager_android` with and without it,
+which was checked by building both ways.
+
+The real reason is sharper. **The plugin fails the build outright when
+`google-services.json` is missing**, verified by moving the file and
+watching Gradle stop. That file holds project configuration, so either it
+gets committed or a fresh clone cannot build. Passing
+`DefaultFirebaseOptions.currentPlatform` to `Firebase.initializeApp` needs
+neither the plugin nor the file, and the build was confirmed to succeed with
+the JSON absent.
 
 **Decide whether `lib/firebase_options.dart` is committed.** It is currently
 gitignored, which was a guess made before the file existed, and that guess
@@ -368,9 +372,11 @@ The security boundary is `firestore.rules` plus the `outletId` claim, and
 neither is weakened by someone holding the config. The case against: it names
 the project, so a stranger can at least try.
 
-**Recommendation: commit it**, keep self-signup disabled, and keep the real
-secret, the service-account key, out of the repository. That key is
-gitignored and is the one that matters: admin access ignores rules entirely.
+**Settled: committed.** `lib/firebase_options.dart` is in the repository and
+`android/app/google-services.json` is not, since nothing reads it any more.
+The service-account key stays out, and is the one that actually matters:
+admin access ignores the rules entirely, which is exactly why it could set a
+claim the app cannot.
 
 ### Setting the claim
 

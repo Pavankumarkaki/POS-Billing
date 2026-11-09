@@ -24,10 +24,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:workmanager/workmanager.dart';
 
+import 'package:firebase_core/firebase_core.dart';
+
 import 'app.dart';
 import 'data/backup_service.dart';
 import 'data/backup_worker.dart';
 import 'data/db.dart';
+import 'firebase_options.dart';
 import 'data/settings_repository.dart';
 import 'providers.dart';
 
@@ -58,7 +61,32 @@ Future<void> main() async {
 
   // After runApp, so none of it delays the till. Billing has to work whatever
   // else is broken.
+  await _startFirebase();
   await _startBackgroundWork(container, docs, restore);
+}
+
+/// Brings Firebase up, and shrugs if it cannot.
+///
+/// Deliberately after `runApp` and deliberately swallowing its errors. This
+/// app sells food with no internet, and sync is a copy of what is already
+/// safe on the device. A Firebase that will not start is a reason for the
+/// backup to be stale, never a reason for the till to be down.
+///
+/// Initialised with explicit options rather than from a
+/// `google-services.json`, so the `com.google.gms.google-services` Gradle
+/// plugin is not needed. That plugin fails the build outright when the file
+/// is missing, which would mean committing it or breaking a fresh clone.
+Future<void> _startFirebase() async {
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } on Object catch (e) {
+    // Nothing reads this yet. When the drainer is wired up it will simply
+    // find no target and leave the queue where it is, which is the correct
+    // behaviour for a device that cannot reach the cloud.
+    debugPrint('Firebase did not start, so nothing will sync: $e');
+  }
 }
 
 /// Records what the restore did, registers the nightly job, and catches up if

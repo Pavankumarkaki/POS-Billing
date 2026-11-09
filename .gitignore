@@ -16,10 +16,17 @@ android/key.properties
 # Firebase, when sync lands. google-services.json is not a hard secret, since
 # it ships inside the APK, but it names the project and the repository is
 # public. A service-account key genuinely is a secret and must never appear.
+# google-services.json is NOT used: the google-services Gradle plugin was
+# removed and Firebase is initialised with explicit options instead. The file
+# is left ignored so a stray regenerated copy never lands in the repo.
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
-**/firebase_options.dart
 *service-account*.json
+
+# lib/firebase_options.dart IS committed, deliberately. Its values are not
+# secrets: they ship inside every APK and Firebase documents them as public.
+# The boundary is firestore.rules plus the outletId claim. Ignoring it would
+# mean a fresh clone could not compile, because main.dart imports it.
 
 # Never commit secrets or signing material
 *.p12

@@ -10,5 +10,24 @@
       "enabled": false
     },
     "singleProjectMode": true
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "lekka-3bdff",
+          "appId": "1:39170169509:android:044116e4324b5b081d8b4c",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "lekka-3bdff",
+          "configurations": {
+            "android": "1:39170169509:android:044116e4324b5b081d8b4c"
+          }
+        }
+      }
+    }
   }
 }
