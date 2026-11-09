@@ -543,6 +543,10 @@ void main() {
         tester,
         db: db,
         child: const PrinterSettingsScreen(),
+        // Tall enough to build every section. Settings is a ListView, so a
+        // card below the fold does not exist to be found, and each new
+        // section pushes the last one further down.
+        size: const Size(430, 4400),
         before: (c) => c.read(sessionProvider.notifier).signIn(Session(
               userId: role == UserRole.owner ? ownerId : staffId,
               name: role == UserRole.owner ? 'Ravi' : 'Kiran',
@@ -559,6 +563,7 @@ void main() {
       expect(find.byKey(const Key('open-my-pin')), findsOneWidget);
       // And the rest of Settings is still there.
       expect(find.byKey(const Key('open-staff')), findsOneWidget);
+      expect(find.byKey(const Key('open-cloud-sync')), findsOneWidget);
       expect(find.byKey(const Key('open-backup')), findsOneWidget);
     });
 
@@ -570,6 +575,8 @@ void main() {
 
       expect(find.byKey(const Key('open-my-pin')), findsOneWidget);
       expect(find.byKey(const Key('open-staff')), findsNothing);
+      expect(find.byKey(const Key('open-cloud-sync')), findsNothing,
+          reason: 'sync holds the cloud credentials; owner only');
       expect(find.byKey(const Key('open-backup')), findsNothing);
       expect(find.byKey(const Key('print-test')), findsNothing);
       expect(find.byKey(const Key('fssai-field')), findsNothing);

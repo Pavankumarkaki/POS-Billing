@@ -16,6 +16,9 @@ import 'package:restaurant_pos/features/bills/bills_screen.dart'
     show todayProvider;
 import 'package:restaurant_pos/printing/print_service.dart';
 import 'package:restaurant_pos/providers.dart';
+import 'package:restaurant_pos/sync/sync_account.dart';
+import 'package:restaurant_pos/sync/sync_providers.dart';
+import 'package:restaurant_pos/sync/sync_target.dart';
 import 'package:restaurant_pos/theme/app_theme.dart';
 
 /// Renders [child] with the real theme and an in-memory database.
@@ -50,6 +53,22 @@ Future<ProviderContainer> pumpScreen(
   /// because `Override` lives in package:riverpod, which is not a direct
   /// dependency, and one named hook is clearer than a list anyway.
   PrintService Function(PosDatabase db)? printService,
+
+  /// Replaces Firebase Authentication. `FakeSyncAccountSource` is the one
+  /// worth passing: the whole sync chain follows from it, so the Cloud sync
+  /// screen can be driven with no plugin and no project.
+  SyncAccountSource? syncAccountSource,
+
+  /// Models a device where Firebase never started, which is a supported
+  /// state rather than a fault: `main.dart` swallows that failure on
+  /// purpose. Distinct from leaving [syncAccountSource] unset, which leaves
+  /// the real provider in place.
+  bool firebaseDown = false,
+
+  /// Replaces where bills are pushed. Needed for anything that taps Sync
+  /// now, because the real provider builds a `FirebaseFirestore` and there
+  /// is no platform side under `flutter test`.
+  SyncTarget? syncTarget,
 }) async {
   final surface = size ?? const Size(430, 3000);
 
@@ -73,6 +92,11 @@ Future<ProviderContainer> pumpScreen(
         todayProvider.overrideWith((ref) async => today),
       if (printService != null)
         printServiceProvider.overrideWithValue(printService(db)),
+      if (syncAccountSource != null)
+        syncAccountSourceProvider.overrideWithValue(syncAccountSource),
+      if (firebaseDown) syncAccountSourceProvider.overrideWithValue(null),
+      if (syncTarget != null)
+        syncTargetProvider.overrideWithValue(syncTarget),
     ],
   );
   addTearDown(container.dispose);

@@ -218,6 +218,45 @@ A bill belongs to the device that issued it and its number comes from that
 device's series. Other devices may read bills for reports, but nothing writes
 a bill it did not ring up, and the rules already refuse it.
 
+**Decision 16. The device does not decide which outlet it writes to.**
+
+Added 2026-11-09, building 3b. The obvious design is to store the outlet id
+on the device and hand it to the target. That is a configuration value that
+can be wrong, and a wrong one means a till quietly writing another
+restaurant's collection.
+
+Instead the outlet id is read out of the signed-in account's `outletId`
+custom claim, and the security rules check the same claim on the way in. A
+claim can only be set from a trusted environment, so the device holds no
+configuration to get wrong: the worst a misconfigured device can do is fail
+to write at all. `outletIdFromClaims` is the only place that reads it, and it
+refuses a claim that is missing, blank or of the wrong type rather than
+defaulting, because an empty string would make the path `outlets//bills/...`.
+
+**Decision 17. Signed in and signed in with a usable claim are different
+states, and the screen says which.**
+
+Also 3b. The confusing failure is not a wrong password: it is a right one.
+The claim is normally set on the account after it was created, and a device
+holds its ID token for an hour, so a till can be correctly signed in, with
+the claim correctly set on the server, and still have every write refused by
+a token that predates the claim.
+
+So `SyncAccountState` separates `signedOut` from `notLinked`, and the Cloud
+sync screen offers a Refresh that forces a token refresh. Without this the
+owner sees "signed in" and refusals at the same time, and retypes the
+password, which cannot help.
+
+**Decision 18. Nothing syncs on a timer yet.**
+
+3b pushes on the owner's explicit "Sync now". The drainer's `run()` loop is
+written and tested offline, and is deliberately not started: the first real
+writes to a metered service should be ones somebody is watching, and there is
+no status card yet to show what a background loop did. Milestone 4 adds the
+card and milestone 6 starts the loop. The screen says so in as many words,
+because a backup that is believed to be automatic and is not is worse than no
+backup at all.
+
 ## 4. What it costs
 
 Firestore's free Spark tier gives 50,000 reads, 20,000 writes and 20,000
@@ -284,7 +323,7 @@ pattern phase 1 used.
 | 2a | ~~Security rules, written and tested in the emulator~~ **DONE 2026-11-09.** 21 tests, no account and no real project: the emulator runs on `demo-lekka`. | The rules refuse an update, a delete, a write to another outlet, an unauthenticated write, a signed-in client with no outlet claim, and a malformed bill. |
 | 2b | ~~Firebase project, `asia-south1`, auth account, custom claim~~ **DONE 2026-11-09.** Project `lekka-3bdff`, region verified by reading the database back, rules deployed, `admin@lekka.com` carrying `outletId=outlet-1`. | The project exists and the claim the rules key on is set. |
 | 3a | ~~`firestore_target.dart`, the mapping and the error handling~~ **DONE 2026-11-09.** 15 tests over the pure functions, built from a real repository payload. | A queued bill becomes a document the rules accept, and a Firebase error code is correctly read as retry or refuse. |
-| 3b | The `set()` call itself, on a device against a real project. **Blocked on 2b.** Cannot run under `flutter test`: `cloud_firestore` needs a platform channel. | A bill rung up on the device appears in Firestore. |
+| 3b | Sign-in, the claim, and the `set()` call. **Code ready 2026-11-09; NOT yet proven on a device.** `firebase_auth` added, outlet id read from the claim, Cloud sync screen with a manual "Sync now". 32 new tests, all against fakes. Still "not run": `FirebaseSyncAccountSource.signIn`, `.refresh` and `FirestoreTarget.send`, which need a platform channel. | A bill rung up on the device appears in Firestore. |
 | 4 | Settings card: account, last push, queue depth. Sign in and out. | The owner can see whether backup is working. |
 | 5 | Backfill of existing bills, batched and rate limited. | An existing database can be brought up to date without hitting a quota. |
 | 6 | Airplane mode run: bill for a day offline, then reconnect. | The queue survives, drains in order, and nothing is lost or doubled. |

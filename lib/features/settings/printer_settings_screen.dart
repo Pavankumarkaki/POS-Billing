@@ -18,6 +18,7 @@ import '../../printing/printer.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
 import 'backup_screen.dart';
+import 'cloud_sync_screen.dart';
 import '../auth/change_pin_dialog.dart';
 import 'staff_screen.dart';
 import 'bill_details_section.dart';
@@ -282,6 +283,30 @@ class _PrinterSettingsScreenState
                           ),
                         ),
                         child: const Text('Open staff'),
+                      ),
+                    ],
+                  ),
+
+                  _Section(
+                    title: 'Cloud sync',
+                    children: [
+                      const Text(
+                        'Send a copy of the bills to the cloud, so the '
+                        'records survive a lost or broken phone.',
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpace.md),
+                      OutlinedButton(
+                        key: const Key('open-cloud-sync'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const CloudSyncScreen(),
+                          ),
+                        ),
+                        child: const Text('Open cloud sync'),
                       ),
                     ],
                   ),
