@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/domain.dart';
+import '../../core/when.dart';
 import '../../providers.dart';
 import '../../sync/sync_account.dart';
 import '../../sync/sync_providers.dart';
@@ -324,6 +325,7 @@ class _QueueCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final depth = ref.watch(syncQueueDepthProvider);
     final lastRun = ref.watch(syncRunnerProvider);
+    final status = ref.watch(syncStatusProvider).value;
 
     return _Card(
       children: [
@@ -341,6 +343,16 @@ class _QueueCard extends ConsumerWidget {
           },
           key: const Key('sync-queue-depth'),
           style: const TextStyle(fontSize: 17, color: AppColors.ink),
+        ),
+        const SizedBox(height: AppSpace.xs),
+        // Read from the `setting` table rather than from the run above, so
+        // it is still here tomorrow. The run above is what just happened;
+        // this is whether backup is working.
+        Text(
+          'Last push: '
+          '${describeWhen(status?.lastSuccessAt, now: DateTime.now())}',
+          key: const Key('sync-last-push'),
+          style: const TextStyle(fontSize: 15, color: AppColors.muted),
         ),
         const SizedBox(height: AppSpace.lg),
         FilledButton(

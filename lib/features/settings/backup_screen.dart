@@ -19,6 +19,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/business_date.dart';
 import '../../core/domain.dart';
+import '../../core/when.dart';
 import '../../data/backup_service.dart';
 import '../../data/backup_worker.dart';
 import '../../data/export_service.dart';
@@ -59,36 +60,14 @@ enum ExportPeriod {
   }
 }
 
-/// "Today at 4:32 AM", or "3 days ago". Plain language, no clock arithmetic
-/// for the reader to do.
+/// When the last backup succeeded, in words.
 ///
-/// Top-level and pure so it can be tested without pumping a widget, because
-/// this string is the whole point of the screen.
-String describeBackupTime(DateTime? at, {required DateTime now}) {
-  if (at == null) return 'Never';
-
-  final onDay = BusinessDate(at.year, at.month, at.day);
-  final today = BusinessDate(now.year, now.month, now.day);
-  final time = _clock(at);
-
-  if (onDay == today) return 'Today at $time';
-  if (onDay == today.addDays(-1)) return 'Yesterday at $time';
-
-  final days = now.difference(at).inDays;
-  if (days < 7) return '$days days ago, at $time';
-  return '${at.day} ${_monthNames[at.month - 1]} at $time';
-}
-
-const List<String> _monthNames = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
-
-String _clock(DateTime at) {
-  final hour12 = at.hour % 12 == 0 ? 12 : at.hour % 12;
-  final minute = at.minute.toString().padLeft(2, '0');
-  return '$hour12:$minute ${at.hour < 12 ? 'AM' : 'PM'}';
-}
+/// The phrasing lives in `core/when.dart`, shared with cloud sync so the two
+/// screens cannot drift into answering the same question differently. Kept
+/// under its own name here because this string is what the backup screen is
+/// for, and its tests name it.
+String describeBackupTime(DateTime? at, {required DateTime now}) =>
+    describeWhen(at, now: now);
 
 class BackupScreen extends ConsumerStatefulWidget {
   const BackupScreen({super.key});

@@ -368,4 +368,47 @@ void main() {
       );
     });
   });
+
+  group('when the bills last left this phone', () {
+    testWidgets('a device that has never pushed says Never, not blank', (
+      tester,
+    ) async {
+      // Blank reads as "fine". This is the opposite of fine.
+      final source = FakeSyncAccountSource();
+      addTearDown(source.dispose);
+
+      await ringUpOneSale();
+      await show(tester, source: source, target: FakeSyncTarget());
+      await source.signIn(email: 'till@example.com', password: 'x');
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('sync-last-push'))).data,
+        'Last push: Never',
+      );
+    });
+
+    testWidgets('after a push it reads from the database, not the run', (
+      tester,
+    ) async {
+      // Milestone 4. The in-memory run above it answers "what just
+      // happened"; this answers "is backup working", and has to still be
+      // here tomorrow morning.
+      final source = FakeSyncAccountSource();
+      addTearDown(source.dispose);
+
+      await ringUpOneSale();
+      await show(tester, source: source, target: FakeSyncTarget());
+      await source.signIn(email: 'till@example.com', password: 'x');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('sync-now')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('sync-last-push'))).data,
+        startsWith('Last push: Today at'),
+      );
+    });
+  });
 }

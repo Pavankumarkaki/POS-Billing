@@ -271,6 +271,29 @@ Every claim in the milestone table below that cannot be checked by a command
 should be treated as unverified until it is.
 
 
+**Decision 20. A pass over an empty queue is not a successful backup.**
+
+Added 2026-11-10, building 4. "Sync now" with nothing waiting makes no
+network call at all, so it proves nothing about whether Firestore is
+reachable, whether the account is still linked, or whether the rules still
+accept this device's bills. Recording it as a success would let a device that
+has quietly lost its claim report "last push: a minute ago" for as long as
+nobody rang up a sale. So `sync.last_success_at` is written only when at least
+one document was accepted. The cost is that a till with an empty queue shows an
+ageing timestamp; that is handled by never treating an old push as a problem
+while nothing is waiting, which is the second half of the same judgement.
+
+**Decision 21. The status card is read, not opened.**
+
+Also 4. Milestone 3b put the whole of sync behind a button, which means the
+owner only discovers that backup stopped on the day they go looking, and the
+day they go looking is usually the day the phone is already gone. The line now
+sits on the Settings screen itself, carries a shape as well as a colour, and
+distinguishes the three states that need different responses: not signed in,
+signed in but not linked, and linked but falling behind. `SyncTone.good` is
+reserved for cases where there is genuinely nothing to do.
+
+
 ## 4. What it costs
 
 Firestore's free Spark tier gives 50,000 reads, 20,000 writes and 20,000
@@ -338,7 +361,7 @@ pattern phase 1 used.
 | 2b | ~~Firebase project, `asia-south1`, auth account, custom claim~~ **DONE 2026-11-09.** Project `lekka-3bdff`, region verified by reading the database back, rules deployed, `admin@lekka.com` created. The custom claim was recorded here as set on 2026-11-09 and was not: a read of the account on 2026-11-10 returned no claims at all. Set for real on 2026-11-10 and read back. | The project exists and the claim the rules key on is set. |
 | 3a | ~~`firestore_target.dart`, the mapping and the error handling~~ **DONE 2026-11-09.** 15 tests over the pure functions, built from a real repository payload. | A queued bill becomes a document the rules accept, and a Firebase error code is correctly read as retry or refuse. |
 | 3b | ~~Sign-in, the claim, and the `set()` call~~ **DONE 2026-11-10.** `firebase_auth` added, outlet id read from the claim, Cloud sync screen with a manual "Sync now". 32 tests against fakes, and then the real thing: signed in on the device, Refresh picked up the claim, "Sync now" pushed, and a read of `outlets/outlet-1/bills` with the admin key returned 2 documents, `A/2627/000001` and `A/2627/000002`, totals 20000 and 40000 paise, business date 2026-11-09. `FirebaseSyncAccountSource.signIn`, `.refresh` and `FirestoreTarget.send` have now all run on a phone. | A bill rung up on the device appears in Firestore. |
-| 4 | Settings card: account, last push, queue depth. Sign in and out. | The owner can see whether backup is working. |
+| 4 | ~~Settings card: account, last push, queue depth. Sign in and out~~ **DONE 2026-11-10.** The Cloud sync section on Settings now shows a live headline, a detail line and an icon instead of static prose, driven by a pure `syncHealth`. Last push, last attempt and last error moved out of the notifier and into the `setting` table, so they survive a restart. 27 new tests. | The owner can see whether backup is working. |
 | 5 | Backfill of existing bills, batched and rate limited. | An existing database can be brought up to date without hitting a quota. |
 | 6 | Airplane mode run: bill for a day offline, then reconnect. | The queue survives, drains in order, and nothing is lost or doubled. |
 | **Layer B** | | |

@@ -40,6 +40,22 @@ abstract final class SettingKeys {
   /// backup failure, and showing it as one would be its own small lie.
   /// Cleared once the owner has seen it.
   static const restoreNotice = 'restore.notice';
+
+  /// When a bill was last actually accepted by Firestore, as an ISO-8601 UTC
+  /// timestamp.
+  ///
+  /// Written only when at least one document was sent, never when a pass
+  /// found nothing to do. A pass over an empty queue makes no network call,
+  /// so it proves nothing about whether the cloud is reachable, and recording
+  /// it as a success would be exactly the kind of comfortable lie this app
+  /// must not tell about backups.
+  static const syncLastSuccessAt = 'sync.last_success_at';
+
+  /// When "Sync now" was last tapped, successful or not.
+  static const syncLastAttemptAt = 'sync.last_attempt_at';
+
+  /// Why the last attempt did not send everything. Absent when it did.
+  static const syncLastError = 'sync.last_error';
 }
 
 class SettingsRepository {
