@@ -36,16 +36,24 @@ function deviceOf(outletId) {
   }).firestore();
 }
 
-/** A bill shaped the way the app pushes one. */
+/**
+ * A bill shaped the way the app actually pushes one.
+ *
+ * Read off `lib/sync/firestore_target.dart`, which was in turn read off
+ * `bill_repository.dart`. The payload carries no bill id, no financial year
+ * and no device id, which an earlier draft of these rules wrongly demanded.
+ */
 function aBill(opId, overrides = {}) {
   return {
     opId,
     invoiceNo: 'A/2627/000001',
-    fy: '2026-27',
-    deviceId: 'device-1',
-    totalPaise: 48000,
     businessDate: '2026-06-18',
+    status: 'paid',
+    docType: 'tax_invoice',
+    orderType: 'dine',
+    totalPaise: 48000,
     createdAt: '2026-06-18T12:00:00.000Z',
+    bill: { invoice_no: 'A/2627/000001', total: 48000, lines: [] },
     ...overrides,
   };
 }
@@ -227,7 +235,7 @@ describe('a cancellation', () => {
     await assertSucceeds(
       setDoc(doc(db, `outlets/${OUTLET}/cancellations/cancel-1`), {
         opId: 'cancel-1',
-        billOpId: 'op-1',
+        invoiceNo: 'A/2627/000001',
         reason: 'wrong table',
         createdAt: '2026-06-18T12:30:00.000Z',
       }),
@@ -238,7 +246,7 @@ describe('a cancellation', () => {
     const db = deviceOf(OUTLET);
     await setDoc(doc(db, `outlets/${OUTLET}/cancellations/cancel-1`), {
       opId: 'cancel-1',
-      billOpId: 'op-1',
+      invoiceNo: 'A/2627/000001',
       reason: 'wrong table',
       createdAt: '2026-06-18T12:30:00.000Z',
     });
@@ -253,7 +261,7 @@ describe('a cancellation', () => {
     );
   });
 
-  it('must name the bill it cancels', async () => {
+  it('must name the bill it cancels, by invoice number', async () => {
     const db = deviceOf(OUTLET);
     await assertFails(
       setDoc(doc(db, `outlets/${OUTLET}/cancellations/cancel-1`), {

@@ -21,6 +21,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 
+import '../core/domain.dart';
 import '../data/db.dart';
 import 'sync_target.dart';
 
@@ -72,6 +73,7 @@ class OutboxDrainer {
     Duration Function(int attempt)? backoff,
     Future<void> Function(Duration)? sleep,
     this.batchSize = 50,
+    this.entities = const {AuditEntity.bill},
   })  :
         // A private initializing formal would name the argument `_target`,
         // which is not an API anyone should have to call.
@@ -89,6 +91,15 @@ class OutboxDrainer {
   /// thousands of bills cannot run away: SYNC.md §4 notes that an exhausted
   /// free quota stops responding until midnight Pacific.
   final int batchSize;
+
+  /// Which kinds of entry this drainer sends.
+  ///
+  /// Bills only, by default, because SYNC.md decision 1 sends bills upward
+  /// and nothing else. `menu_repository` writes to the same outbox, so
+  /// without this filter every menu edit would reach a target that has
+  /// nowhere to put it. Those rows stay queued, unsent, for whichever phase
+  /// learns to send them.
+  final Set<AuditEntity> entities;
 
   /// opIds the target has refused. Kept for this run only, so they are
   /// stepped over instead of blocking everything behind them.
@@ -191,8 +202,9 @@ class OutboxDrainer {
   bool get isRunning => _running;
 
   Future<List<OutboxRow>> _unsent({required int? limit}) {
+    final wanted = entities.map((e) => e.wireName).toList();
     final q = _db.select(_db.outbox)
-      ..where((o) => o.sentAt.isNull())
+      ..where((o) => o.sentAt.isNull() & o.entity.isIn(wanted))
       ..orderBy([(o) => OrderingTerm.asc(o.createdAt)]);
     if (limit != null) q.limit(limit);
     return q.get();

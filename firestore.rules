@@ -37,15 +37,22 @@ service cloud.firestore {
     // A bill must carry the fields the app depends on when reading it back,
     // so a malformed push is refused at the boundary rather than discovered
     // during an audit years later.
+    //
+    // This list is what `bill_repository` actually writes into the outbox,
+    // checked against it rather than designed. Three fields an earlier draft
+    // demanded are NOT in that payload and have been dropped: the bill's id,
+    // the financial year and the device id. `invoiceNo` carries the last two
+    // anyway, in the form A/2627/000123.
     function looksLikeABill(d) {
-      return d.keys().hasAll(['opId', 'invoiceNo', 'fy', 'deviceId',
-                              'totalPaise', 'businessDate', 'createdAt'])
+      return d.keys().hasAll(['opId', 'invoiceNo', 'businessDate', 'status',
+                              'totalPaise', 'createdAt', 'bill'])
           && d.opId is string
           && d.invoiceNo is string
-          && d.fy is string
-          && d.deviceId is string
+          && d.businessDate is string
+          && d.status is string
           && d.totalPaise is int
-          && d.totalPaise >= 0;
+          && d.totalPaise >= 0
+          && d.bill is map;
     }
 
     match /outlets/{outletId} {
@@ -71,13 +78,17 @@ service cloud.firestore {
 
       // A cancellation is its own record pointing at a bill, never an edit of
       // one. Same create-only rule, for the same reason.
+      //
+      // It names the bill by invoice number rather than by document id: the
+      // cancel payload has no way of knowing which outbox op created the
+      // bill, and the invoice number is what a human and the CA would use.
       match /cancellations/{opId} {
         allow read: if callerOwns(outletId);
         allow create: if callerOwns(outletId)
                       && request.resource.data.opId == opId
                       && request.resource.data.keys().hasAll(
-                           ['opId', 'billOpId', 'reason', 'createdAt'])
-                      && request.resource.data.billOpId is string;
+                           ['opId', 'invoiceNo', 'reason', 'createdAt'])
+                      && request.resource.data.invoiceNo is string;
         allow update, delete: if false;
       }
     }

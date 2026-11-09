@@ -54,15 +54,19 @@ here, because this project already lost `package:image` to a clash between
 `excel` and `archive`, and `excel` still pins `archive` to 3.x. Firebase does
 not touch it.
 
-**Not run, and therefore not claimed:**
+**Run on 2026-11-09, during milestone 3. All three answered:**
 
-- Whether the Firebase Android plugins apply the Kotlin Gradle Plugin. The
-  build already warns about `workmanager_android` doing so, and future
-  Flutter versions will fail on it. More KGP plugins would make that a wider
-  problem rather than a one-package one.
-- What Firebase does to the APK, currently 22.8 MB for arm64.
-- Whether `firebase_core` coexists with the native-assets build hook that
-  compiles SQLite. No reason it should not, but it has not been built.
+- **The KGP problem is now wider.** The warning used to name one package and
+  now names two: `firebase_core, workmanager_android`. Future Flutter
+  versions will fail to build on either. It is still a warning, the build
+  succeeds, and the mitigation is unchanged (it is the plugins' to fix), but
+  the "one dated, one-package problem" framing in PLAN.md no longer holds.
+- **Firebase costs 1.1 MiB on arm64**, 22,828,923 bytes to 23,938,016, a
+  4.9% increase. Measured on the same `--split-per-abi` artifact both times.
+- **It coexists with the native-assets hook.** The release APK builds with
+  SQLite still compiled from source, and **without a `google-services.json`**,
+  which matters: the project can be wired up later without the build being
+  blocked on it now.
 
 ## 3. The decisions, each one vetoable
 
@@ -208,7 +212,8 @@ pattern phase 1 used.
 | 1 | ~~`SyncTarget` interface, fake target, outbox drainer, retry and backoff~~ **DONE 2026-11-09.** No Firebase dependency added: `pubspec.yaml` is untouched. | The queue drains, retries and never blocks billing. 18 tests, all offline. |
 | 2a | ~~Security rules, written and tested in the emulator~~ **DONE 2026-11-09.** 21 tests, no account and no real project: the emulator runs on `demo-lekka`. | The rules refuse an update, a delete, a write to another outlet, an unauthenticated write, a signed-in client with no outlet claim, and a malformed bill. |
 | 2b | Firebase project, `asia-south1`, auth account, and the custom claim the rules read. **Blocked on section 8.** | A real device can sign in and write. |
-| 3 | `firestore_target.dart`, wired behind the interface. Real push of one bill. | A bill rung up on the device appears in Firestore. |
+| 3a | ~~`firestore_target.dart`, the mapping and the error handling~~ **DONE 2026-11-09.** 15 tests over the pure functions, built from a real repository payload. | A queued bill becomes a document the rules accept, and a Firebase error code is correctly read as retry or refuse. |
+| 3b | The `set()` call itself, on a device against a real project. **Blocked on 2b.** Cannot run under `flutter test`: `cloud_firestore` needs a platform channel. | A bill rung up on the device appears in Firestore. |
 | 4 | Settings card: account, last push, queue depth. Sign in and out. | The owner can see whether backup is working. |
 | 5 | Backfill of existing bills, batched and rate limited. | An existing database can be brought up to date without hitting a quota. |
 | 6 | Airplane mode run: bill for a day offline, then reconnect. | The queue survives, drains in order, and nothing is lost or doubled. |
