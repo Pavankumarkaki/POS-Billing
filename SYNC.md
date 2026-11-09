@@ -318,17 +318,75 @@ than during layer B.
 
 ### What 2b needs from the console
 
-About five minutes, and only you can do it:
+About five minutes, and only you can do it: it needs your Google sign-in.
 
-1. Create the project on the dedicated account.
-2. Enable Firestore in **`asia-south1`**. This cannot be changed later.
-3. Enable Email/Password authentication and create one account for the outlet.
-4. Register an Android app with the applicationId `com.deeptaai.restaurant_pos`
-   and download `google-services.json`. It is already gitignored.
+1. **Create the project** on the dedicated account.
+2. **Create the Firestore database**, in **`asia-south1` (Mumbai)**. The
+   region is chosen here, not at project creation, and **cannot be changed
+   afterwards**.
+3. **Authentication → Sign-in method → Email/Password: enable.** Then
+   **Users → Add user** and create one account for the outlet. Leave
+   self-signup off if the console offers the choice: a config that ships in
+   an APK should not let a stranger mint an account.
+4. **Project settings → Your apps → Add app → Android**, with the package
+   name `com.deeptaai.restaurant_pos`.
 
-Then one thing neither of us has planned for yet: **the rules read a custom
-claim, `outletId`, and a custom claim cannot be set from the app.** It needs
-a trusted environment, which means either a one-off Node script run with a
-service-account key, or a Cloud Function. The script is simpler and is what I
-would write. The service-account key is a real secret and is already
-gitignored; it must not go near the repository or the APK.
+Then, from this machine:
+
+```bash
+dart pub global activate flutterfire_cli
+firebase login
+cd /home/deepta/pa1/pos && flutterfire configure
+```
+
+That writes `lib/firebase_options.dart`.
+
+### Two decisions that come with it
+
+**Initialise with explicit options, and do not add the google-services
+Gradle plugin.**
+
+`flutterfire configure` will offer to wire `com.google.gms.google-services`
+and drop a `google-services.json` in. Its only job is to turn that file into
+Android resources for a default app initialised with no options. Passing
+`DefaultFirebaseOptions.currentPlatform` to `Firebase.initializeApp` does the
+same job from Dart and needs neither.
+
+That is worth doing deliberately, because section 2 measured the cost of the
+alternative: the Kotlin Gradle Plugin warning already widened from one plugin
+to two when `firebase_core` arrived, and future Flutter versions will fail to
+build on plugins that apply KGP. Not adding a third is free.
+
+**Decide whether `lib/firebase_options.dart` is committed.** It is currently
+gitignored, which was a guess made before the file existed, and that guess
+has a cost: a fresh clone of a public repository would not compile, because
+`main.dart` imports a file that is not there.
+
+The case for committing it: the values in it are not secrets. They ship
+inside every APK, and Firebase's own documentation treats them as public.
+The security boundary is `firestore.rules` plus the `outletId` claim, and
+neither is weakened by someone holding the config. The case against: it names
+the project, so a stranger can at least try.
+
+**Recommendation: commit it**, keep self-signup disabled, and keep the real
+secret, the service-account key, out of the repository. That key is
+gitignored and is the one that matters: admin access ignores rules entirely.
+
+### Setting the claim
+
+The rules key on `outletId`, and a custom claim cannot be set from the app.
+`firestore/set-claim.mjs` does it from a trusted environment:
+
+```bash
+cd /home/deepta/pa1/pos/firestore
+node set-claim.mjs ~/lekka-service-account.json owner@example.com outlet-1
+```
+
+Get the key from **Project settings → Service accounts → Generate new private
+key**. Delete it when the account is set up. The script reads the claim back
+after writing it, because setting a claim and assuming it took is how an
+afternoon disappears into permission-denied errors against correct rules.
+
+**A device must sign out and back in before a new claim reaches it.** The
+claim travels in the ID token, and the old token keeps the old value until it
+refreshes.
