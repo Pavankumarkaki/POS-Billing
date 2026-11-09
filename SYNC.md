@@ -294,6 +294,37 @@ signed in but not linked, and linked but falling behind. `SyncTone.good` is
 reserved for cases where there is genuinely nothing to do.
 
 
+**Decision 22. The queue is not assumed to be the whole history.**
+
+Added 2026-11-10, building 5. Every bill since phase 1 was written with an
+outbox row in the same transaction, so ordinarily the queue is complete.
+Ordinarily is not always: a restore from a backup taken mid-day, or any future
+path that writes a bill without a row, leaves bills nothing will ever send.
+That gap is invisible, because a queue that drains to zero looks finished.
+`SyncBackfill.missingCount` finds them by invoice number, which is what the
+payload carries; the bill's id is not in there. The queued row uses the bill's
+own id as its `opId` and its own `createdAt`, so a second backfill inserts
+nothing rather than duplicating a document, and backfilled bills drain in the
+order they were rung up.
+
+One field cannot be reproduced exactly. `created_at` comes back with
+whole-second precision because that is all the column keeps, while a live sale
+writes microseconds. Truncating the live path to match would throw away a real
+value to make a reconstruction look better than it is, so the difference
+stands and the test asserts it explicitly.
+
+**Decision 23. A backfill is budgeted against the Pacific quota day.**
+
+Also 5. The free tier allows 20,000 writes a day and resets at midnight
+Pacific, not local midnight. A backfill of six months of bills that spent the
+whole allowance in a minute would leave this evening's real billing unable to
+sync at all, which is backwards: today's bills matter more than March's. So a
+run stops at 15,000 writes for the day, keeps the count in the `setting` table
+so a restart cannot reset it, and the day it counts against is computed at
+UTC-8. Daylight saving is ignored; the error is one hour twice a year and it
+falls the conservative way.
+
+
 ## 4. What it costs
 
 Firestore's free Spark tier gives 50,000 reads, 20,000 writes and 20,000
@@ -362,7 +393,7 @@ pattern phase 1 used.
 | 3a | ~~`firestore_target.dart`, the mapping and the error handling~~ **DONE 2026-11-09.** 15 tests over the pure functions, built from a real repository payload. | A queued bill becomes a document the rules accept, and a Firebase error code is correctly read as retry or refuse. |
 | 3b | ~~Sign-in, the claim, and the `set()` call~~ **DONE 2026-11-10.** `firebase_auth` added, outlet id read from the claim, Cloud sync screen with a manual "Sync now". 32 tests against fakes, and then the real thing: signed in on the device, Refresh picked up the claim, "Sync now" pushed, and a read of `outlets/outlet-1/bills` with the admin key returned 2 documents, `A/2627/000001` and `A/2627/000002`, totals 20000 and 40000 paise, business date 2026-11-09. `FirebaseSyncAccountSource.signIn`, `.refresh` and `FirestoreTarget.send` have now all run on a phone. | A bill rung up on the device appears in Firestore. |
 | 4 | ~~Settings card: account, last push, queue depth. Sign in and out~~ **DONE 2026-11-10.** The Cloud sync section on Settings now shows a live headline, a detail line and an icon instead of static prose, driven by a pure `syncHealth`. Last push, last attempt and last error moved out of the notifier and into the `setting` table, so they survive a restart. 27 new tests. | The owner can see whether backup is working. |
-| 5 | Backfill of existing bills, batched and rate limited. | An existing database can be brought up to date without hitting a quota. |
+| 5 | ~~Backfill of existing bills, batched and rate limited~~ **DONE 2026-11-10.** `SyncBackfill` finds bills with no outbox row at all (matched on invoice number), queues them from the stored rows, and drains in paced batches against a daily write budget tied to the Pacific quota day. Cancellable, resumable, with progress on the Cloud sync screen. 28 new tests. | An existing database can be brought up to date without hitting a quota. |
 | 6 | Airplane mode run: bill for a day offline, then reconnect. | The queue survives, drains in order, and nothing is lost or doubled. |
 | **Layer B** | | |
 | 7 | Menu and settings upward, reusing the queue. The drainer's entity filter widens past bills. | A menu edit on one device reaches the cloud. |

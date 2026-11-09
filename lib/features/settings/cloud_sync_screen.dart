@@ -141,12 +141,14 @@ class _CloudSyncScreenState extends ConsumerState<CloudSyncScreen> {
                   ),
                 if (account.state == SyncAccountState.notLinked)
                   _NotLinkedCard(onRefresh: _refresh, onSignOut: _signOut),
-                if (account.canSync)
+                if (account.canSync) ...[
                   _QueueCard(
                     busy: _syncing,
                     onSyncNow: _syncNow,
                     onSignOut: _signOut,
                   ),
+                  const _CatchUpCard(),
+                ],
                 const _Explainer(),
               ],
             ),
@@ -385,6 +387,87 @@ class _QueueCard extends ConsumerWidget {
           onPressed: onSignOut,
           child: const Text('Sign out'),
         ),
+      ],
+    );
+  }
+}
+
+/// Emptying a queue that is too big for one tap.
+///
+/// Separate from Sync now on purpose. Sync now sends one batch and comes
+/// straight back, which is what an owner wants at the end of a service.
+/// Catching up a phone that has been billing since March is a different
+/// activity: it takes minutes, it has to be interruptible, and it has to stop
+/// before it spends the whole day's free quota on history and leaves this
+/// evening's bills unable to go up.
+class _CatchUpCard extends ConsumerWidget {
+  const _CatchUpCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(backfillProgressProvider);
+    final missing = ref.watch(missingBillCountProvider).value ?? 0;
+    final runner = ref.read(backfillProgressProvider.notifier);
+
+    return _Card(
+      children: [
+        const _CardTitle('Catch up'),
+        const SizedBox(height: AppSpace.sm),
+        const Text(
+          'Keeps sending until everything has gone up, the connection drops, '
+          'or the day\'s free allowance runs out. Safe to stop at any point.',
+          style: TextStyle(fontSize: 15, color: AppColors.muted),
+        ),
+
+        if (missing > 0) ...[
+          const SizedBox(height: AppSpace.md),
+          _Notice(
+            missing == 1
+                ? '1 bill on this phone was never queued to go up at all, '
+                      'which usually means a restore from an older backup. '
+                      'Catch up will queue it first.'
+                : '$missing bills on this phone were never queued to go up '
+                      'at all, which usually means a restore from an older '
+                      'backup. Catch up will queue them first.',
+          ),
+        ],
+
+        if (progress.running) ...[
+          const SizedBox(height: AppSpace.md),
+          LinearProgressIndicator(
+            key: const Key('sync-backfill-progress'),
+            value: progress.fraction,
+          ),
+          const SizedBox(height: AppSpace.sm),
+          Text(
+            progress.summary,
+            key: const Key('sync-backfill-summary'),
+            style: const TextStyle(fontSize: 15, color: AppColors.muted),
+          ),
+          const SizedBox(height: AppSpace.md),
+          OutlinedButton(
+            key: const Key('sync-backfill-stop'),
+            style: _buttonStyle,
+            onPressed: runner.stop,
+            child: const Text('Stop'),
+          ),
+        ] else ...[
+          const SizedBox(height: AppSpace.md),
+          OutlinedButton(
+            key: const Key('sync-backfill'),
+            style: _buttonStyle,
+            onPressed: () => runner.start(),
+            child: const Text('Catch up'),
+          ),
+          if (progress.stop != null) ...[
+            const SizedBox(height: AppSpace.sm),
+            Text(
+              progress.summary,
+              key: const Key('sync-backfill-summary'),
+              style: const TextStyle(fontSize: 15, color: AppColors.muted),
+            ),
+          ],
+        ],
       ],
     );
   }

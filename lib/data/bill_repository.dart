@@ -530,6 +530,70 @@ class BillRepository {
       };
 }
 
+/// The same JSON as [BillRepository._billJson], rebuilt from the stored rows.
+///
+/// Needed by the sync backfill: a bill that was committed before the outbox
+/// existed, or whose outbox row was lost with a partial restore, has to be
+/// queued from what is in the tables. The live path builds this snapshot from
+/// the `ComputedBill` it has in hand and cannot be reused here, because by
+/// the time a backfill runs that object is long gone.
+///
+/// Two builders for one shape is a drift risk, so it is pinned by a test that
+/// rings up a real sale and asserts this function reproduces the queued
+/// payload exactly. If that test fails, these two have diverged and the
+/// backfilled documents would not match the live ones in Firestore.
+///
+/// [lines] and [payments] must be in insertion order. Their ids are UUIDv7,
+/// so ordering by id gives that.
+///
+/// One field cannot be reproduced exactly: `created_at` comes back with
+/// whole-second precision, because that is all the `created_at` column keeps.
+/// The live path has the original `DateTime` in hand and writes microseconds.
+/// Nothing reads that precision, and the alternative would be to truncate the
+/// live path as well, which would throw away a real value to make a
+/// reconstruction look better than it is.
+Map<String, Object?> billJsonFromRows({
+  required BillRow bill,
+  required List<BillLineRow> lines,
+  required List<PaymentRow> payments,
+}) => {
+  'invoice_no': bill.invoiceNo,
+  'business_date': bill.businessDate.iso,
+  'created_at': bill.createdAt.toIso8601String(),
+  'created_by': bill.createdBy,
+  'status': bill.status.wireName,
+  'doc_type': bill.docType.wireName,
+  'order_type': bill.orderType.wireName,
+  'subtotal': bill.subtotal.value,
+  'discount': bill.discount.value,
+  'taxable': bill.taxable.value,
+  'cgst': bill.cgst.value,
+  'sgst': bill.sgst.value,
+  'round_off': bill.roundOff.value,
+  'total': bill.total.value,
+  'composition_turnover': bill.compositionTurnover.value,
+  'lines': [
+    for (final l in lines)
+      {
+        'item_id': l.itemId,
+        'name': l.nameSnapshot,
+        'name_te': l.nameTeSnapshot,
+        'qty': l.qty,
+        'unit_price': l.unitPrice.value,
+        'tax_rate_bp': l.taxRate,
+        'line_discount': l.lineDiscount.value,
+        'taxable': l.taxable.value,
+        'cgst': l.cgst.value,
+        'sgst': l.sgst.value,
+        'line_total': l.lineTotal.value,
+      },
+  ],
+  'payments': [
+    for (final p in payments)
+      {'mode': p.mode.wireName, 'amount': p.amount.value},
+  ],
+};
+
 /// A bill with everything needed to print or display it.
 class FullBill {
   const FullBill({

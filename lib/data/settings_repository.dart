@@ -56,6 +56,15 @@ abstract final class SettingKeys {
 
   /// Why the last attempt did not send everything. Absent when it did.
   static const syncLastError = 'sync.last_error';
+
+  /// Which quota day [SettingKeys.syncWritesCount] is counting, as
+  /// `yyyy-mm-dd` in Pacific time, because that is when the free tier resets.
+  static const syncWritesDay = 'sync.writes_day';
+
+  /// How many documents have been written on that day, so a backfill of a
+  /// year of bills cannot spend the whole free allowance before the evening
+  /// service needs it.
+  static const syncWritesCount = 'sync.writes_count';
 }
 
 class SettingsRepository {

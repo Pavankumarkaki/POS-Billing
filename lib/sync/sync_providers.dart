@@ -21,6 +21,7 @@ import 'firebase_sync_account.dart';
 import 'firestore_target.dart';
 import 'outbox_drainer.dart';
 import 'sync_account.dart';
+import 'sync_backfill.dart';
 import 'sync_health.dart';
 import 'sync_target.dart';
 
@@ -107,6 +108,67 @@ final syncQueueDepthProvider = StreamProvider<int>((ref) {
     );
   return query.map((row) => row.read(count) ?? 0).watchSingle();
 });
+
+/// The backfill. Null when there is nowhere to send.
+///
+/// Built fresh each time the target changes, which is right: a run belongs to
+/// the account it started under, and signing out should not leave one going.
+final syncBackfillProvider = Provider<SyncBackfill?>((ref) {
+  final drainer = ref.watch(outboxDrainerProvider);
+  if (drainer == null) return null;
+
+  final backfill = SyncBackfill(
+    ref.watch(databaseProvider),
+    drainer: drainer,
+    settings: ref.watch(settingsRepositoryProvider),
+  );
+  ref.onDispose(backfill.stop);
+  return backfill;
+});
+
+/// How many bills have no outbox entry at all.
+///
+/// Ordinarily zero: every bill since phase 1 was queued in the same
+/// transaction that wrote it. A number here means a restore or an older
+/// database left bills that nothing would ever send, which is exactly the
+/// kind of gap that stays invisible because an empty queue looks finished.
+final missingBillCountProvider = FutureProvider<int>((ref) async {
+  final backfill = ref.watch(syncBackfillProvider);
+  if (backfill == null) return 0;
+  // Recount after every push, so the card settles to zero once the run has
+  // queued and sent them.
+  ref.watch(syncStatusProvider);
+  return backfill.missingCount();
+});
+
+/// Where the current, or last, backfill got to.
+final backfillProgressProvider =
+    NotifierProvider<BackfillRunner, BackfillProgress>(BackfillRunner.new);
+
+class BackfillRunner extends Notifier<BackfillProgress> {
+  @override
+  BackfillProgress build() => const BackfillProgress.idle();
+
+  /// Runs until the queue is empty, the daily allowance is spent, the server
+  /// stops answering, or [stop] is called.
+  Future<BackfillProgress> start() async {
+    final backfill = ref.read(syncBackfillProvider);
+    if (backfill == null || backfill.isRunning) return state;
+
+    final result = await backfill.run(
+      onProgress: (p) {
+        // The owner can leave the screen mid-run. The work continues, since
+        // the drainer and the queue are not the screen's; only the display
+        // of it is lost.
+        if (ref.mounted) state = p;
+      },
+    );
+    if (ref.mounted) state = result;
+    return result;
+  }
+
+  void stop() => ref.read(syncBackfillProvider)?.stop();
+}
 
 /// What previous pushes left behind, read from the `setting` table.
 ///

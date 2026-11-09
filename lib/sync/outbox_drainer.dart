@@ -111,9 +111,18 @@ class OutboxDrainer {
   int _consecutiveFailures = 0;
 
   /// How many entries are waiting, for the Settings card.
+  ///
+  /// A COUNT rather than a length: a backfill asks this between every batch,
+  /// and on a phone with a year of bills loading every queued payload into
+  /// memory to measure the list would cost more than sending it.
   Future<int> pendingCount() async {
-    final rows = await _unsent(limit: null);
-    return rows.length;
+    final wanted = entities.map((e) => e.wireName).toList();
+    final count = _db.outbox.opId.count();
+    final query = _db.selectOnly(_db.outbox)
+      ..addColumns([count])
+      ..where(_db.outbox.sentAt.isNull() & _db.outbox.entity.isIn(wanted));
+    final row = await query.getSingle();
+    return row.read(count) ?? 0;
   }
 
   /// One pass over the queue, oldest first.

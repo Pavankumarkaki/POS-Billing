@@ -411,4 +411,117 @@ void main() {
       );
     });
   });
+
+  group('catching a phone up', () {
+    /// Advances past the pause the backfill leaves between batches.
+    ///
+    /// `pumpAndSettle` will not: a bare `Future.delayed` schedules no frame,
+    /// so there is nothing for it to settle and the timer sits there until
+    /// the binding complains the tree was disposed with one pending.
+    Future<void> runBackfill(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('sync-backfill')));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('it is offered only once there is somewhere to send', (
+      tester,
+    ) async {
+      final source = FakeSyncAccountSource();
+      addTearDown(source.dispose);
+
+      await show(tester, source: source, target: FakeSyncTarget());
+      expect(find.byKey(const Key('sync-backfill')), findsNothing);
+
+      await source.signIn(email: 'till@example.com', password: 'x');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sync-backfill')), findsOneWidget);
+    });
+
+    testWidgets('it empties the queue and says it is done', (tester) async {
+      final source = FakeSyncAccountSource();
+      addTearDown(source.dispose);
+      final target = FakeSyncTarget();
+
+      await ringUpOneSale();
+      await ringUpOneSale();
+      await ringUpOneSale();
+
+      await show(tester, source: source, target: target);
+      await source.signIn(email: 'till@example.com', password: 'x');
+      await tester.pumpAndSettle();
+
+      await runBackfill(tester);
+
+      expect(target.sent, hasLength(3));
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('sync-backfill-summary')))
+            .data,
+        'Done. 3 sent.',
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('sync-queue-depth'))).data,
+        'Everything on this device has gone up.',
+      );
+    });
+
+    testWidgets('bills left unqueued by a restore are found and sent', (
+      tester,
+    ) async {
+      // The gap this milestone exists for. The queue is empty, so every
+      // screen says everything has gone up, and two bills have never been
+      // anywhere near the cloud.
+      final source = FakeSyncAccountSource();
+      addTearDown(source.dispose);
+      final target = FakeSyncTarget();
+
+      await ringUpOneSale();
+      await ringUpOneSale();
+      await f.db.delete(f.db.outbox).go();
+
+      await show(tester, source: source, target: target);
+      await source.signIn(email: 'till@example.com', password: 'x');
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('never queued to go up'),
+        findsOneWidget,
+        reason: 'an invisible gap is the whole problem',
+      );
+
+      await runBackfill(tester);
+
+      expect(target.sent, hasLength(2));
+      expect(find.textContaining('never queued to go up'), findsNothing);
+    });
+
+    testWidgets('a connection that drops says the rest are still here', (
+      tester,
+    ) async {
+      final source = FakeSyncAccountSource();
+      addTearDown(source.dispose);
+      final target = FakeSyncTarget()..offline = true;
+
+      await ringUpOneSale();
+      await show(tester, source: source, target: target);
+      await source.signIn(email: 'till@example.com', password: 'x');
+      await tester.pumpAndSettle();
+
+      await runBackfill(tester);
+
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('sync-backfill-summary')))
+            .data,
+        contains('still here'),
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('sync-queue-depth'))).data,
+        contains('1 bill still on this device'),
+      );
+    });
+  });
 }
