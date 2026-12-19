@@ -185,6 +185,35 @@ void main() {
       expect(outlet.taxMode, TaxMode.regular5);
     });
 
+    testWidgets('a UPI ID is stored, ready for the QR code', (tester) async {
+      await show(tester);
+      await fillValid(tester);
+      await enterByLabel(tester, 'UPI ID (optional)', 'Annapurna@OkAxis');
+      await tapAndPump(tester, find.text('Finish setup'));
+
+      final outlet = await db.select(db.outlets).getSingle();
+      expect(outlet.upiVpa, 'annapurna@okaxis');
+    });
+
+    testWidgets('no UPI ID is fine, and stores none', (tester) async {
+      await show(tester);
+      await fillValid(tester);
+      await tapAndPump(tester, find.text('Finish setup'));
+
+      final outlet = await db.select(db.outlets).getSingle();
+      expect(outlet.upiVpa, isNull);
+    });
+
+    testWidgets('a malformed UPI ID blocks setup and says so', (tester) async {
+      await show(tester);
+      await fillValid(tester);
+      await enterByLabel(tester, 'UPI ID (optional)', 'annapurna');
+      await tapAndPump(tester, find.text('Finish setup'));
+
+      expect(find.textContaining('UPI ID does not look right'), findsOneWidget);
+      expect(await db.select(db.outlets).get(), isEmpty);
+    });
+
     testWidgets('the tax-inclusive toggle is carried through', (tester) async {
       await show(tester);
       await fillValid(tester);

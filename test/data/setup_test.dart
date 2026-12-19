@@ -23,6 +23,7 @@ SetupDetails details({
   String ownerPin = '1357',
   String devicePrefix = 'A',
   int cutoff = 240,
+  String? upiVpa,
 }) =>
     SetupDetails(
       outletName: outletName,
@@ -35,6 +36,7 @@ SetupDetails details({
       ownerPin: ownerPin,
       devicePrefix: devicePrefix,
       businessDayCutoffMinutes: cutoff,
+      upiVpa: upiVpa,
     );
 
 void main() {
@@ -150,6 +152,38 @@ void main() {
     test('the shape check accepts a real-looking Andhra Pradesh GSTIN', () {
       expect(isValidGstin('37ABCDE1234F1Z5'), isTrue);
       expect(isValidGstin('37abcde1234f1z5'), isTrue, reason: 'case is lifted');
+    });
+  });
+
+  group('the UPI ID', () {
+    test('is optional', () {
+      expect(setup.validate(details()), isEmpty);
+      expect(setup.validate(details(upiVpa: '  ')), isEmpty);
+    });
+
+    test('a malformed one is caught, because its QR code would pay nobody',
+        () {
+      final problems = setup.validate(details(upiVpa: 'annapurna okaxis'));
+      expect(problems.any((p) => p.contains('UPI ID')), isTrue);
+    });
+
+    test('is stored trimmed and lower-cased', () async {
+      await setup.completeSetup(details(upiVpa: ' Annapurna@OkAxis '));
+      final outlet = await db.select(db.outlets).getSingle();
+      expect(outlet.upiVpa, 'annapurna@okaxis');
+    });
+
+    test('a blank one is stored as none, so no QR code prints', () async {
+      await setup.completeSetup(details(upiVpa: '   '));
+      final outlet = await db.select(db.outlets).getSingle();
+      expect(outlet.upiVpa, isNull);
+    });
+
+    test('is in the setup audit entry', () async {
+      await setup.completeSetup(details(upiVpa: 'annapurna@okaxis'));
+      final entry = await db.select(db.auditLog).getSingle();
+      final after = jsonDecode(entry.after!) as Map<String, Object?>;
+      expect(after['upi_vpa'], 'annapurna@okaxis');
     });
   });
 

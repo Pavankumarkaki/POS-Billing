@@ -1,7 +1,8 @@
 /// Editing the details that print on every bill, after first-run setup.
 ///
-/// Three fields, the ones the design's Settings artboard shows: the tax type,
-/// the FSSAI licence number and the GSTIN. Until now they could only be set
+/// The fields the design's Settings artboard shows: the tax type, the FSSAI
+/// licence number and the GSTIN, plus the UPI ID the receipt's QR code pays
+/// into. Until now they could only be set
 /// during setup, which meant a typo in the FSSAI number cost a reinstall, and
 /// a reinstall costs the data.
 ///
@@ -29,6 +30,7 @@ import 'package:uuid/uuid.dart';
 import '../core/business_date.dart';
 import '../core/domain.dart';
 import '../core/tax.dart';
+import '../core/upi.dart';
 import 'bill_repository.dart' show isValidFssai;
 import 'db.dart';
 import 'setup_repository.dart' show isValidGstin;
@@ -53,6 +55,7 @@ class BillDetails {
     required this.fssaiNo,
     required this.taxMode,
     this.gstin,
+    this.upiVpa,
   });
 
   final String fssaiNo;
@@ -60,6 +63,11 @@ class BillDetails {
 
   /// Null or empty when the outlet is not registered.
   final String? gstin;
+
+  /// The UPI ID printed as a "Scan to pay" QR code. Null or empty for none,
+  /// which prints no code. Independent of the tax mode: an unregistered stall
+  /// takes UPI as much as anyone.
+  final String? upiVpa;
 
   /// A GSTIN belongs on a registered outlet, composition included: a
   /// composition dealer IS registered, and their bill of supply carries it.
@@ -75,11 +83,13 @@ class BillDetails {
     TaxMode? taxMode,
     String? gstin,
     bool clearGstin = false,
+    String? upiVpa,
   }) =>
       BillDetails(
         fssaiNo: fssaiNo ?? this.fssaiNo,
         taxMode: taxMode ?? this.taxMode,
         gstin: clearGstin ? null : (gstin ?? this.gstin),
+        upiVpa: upiVpa ?? this.upiVpa,
       );
 }
 
@@ -117,6 +127,7 @@ class OutletRepository {
       fssaiNo: outlet.fssaiNo,
       taxMode: outlet.taxMode,
       gstin: outlet.gstin,
+      upiVpa: outlet.upiVpa,
     );
   }
 
@@ -245,6 +256,7 @@ class OutletRepository {
           fssaiNo: outlet.fssaiNo,
           taxMode: outlet.taxMode,
           gstin: outlet.gstin,
+          upiVpa: outlet.upiVpa,
         );
       });
 
@@ -266,6 +278,11 @@ class OutletRepository {
     }
     if (gstin.isNotEmpty && !isValidGstin(gstin)) {
       problems.add('That GSTIN is not 15 characters in the expected format.');
+    }
+
+    final upi = d.upiVpa?.trim() ?? '';
+    if (upi.isNotEmpty && !isValidUpiVpa(upi)) {
+      problems.add(kUpiVpaProblem);
     }
 
     return problems;
@@ -310,17 +327,20 @@ class OutletRepository {
               : d.gstin!.trim().toUpperCase())
           : null;
       final fssai = d.fssaiNo.trim();
+      final upi = storedUpiVpa(d.upiVpa);
 
       final modeChanged = outlet.taxMode != d.taxMode;
       final changed = modeChanged ||
           outlet.fssaiNo != fssai ||
-          outlet.gstin != gstin;
+          outlet.gstin != gstin ||
+          outlet.upiVpa != upi;
       if (!changed) return false;
 
       final before = <String, Object?>{
         'tax_mode': outlet.taxMode.wireName,
         'fssai_no': outlet.fssaiNo,
         'gstin': outlet.gstin,
+        'upi_vpa': outlet.upiVpa,
       };
 
       await (_db.update(_db.outlets)..where((o) => o.id.equals(outlet.id)))
@@ -328,6 +348,7 @@ class OutletRepository {
         fssaiNo: Value(fssai),
         taxMode: Value(d.taxMode),
         gstin: Value(gstin),
+        upiVpa: Value(upi),
       ));
 
       if (modeChanged) {
@@ -359,6 +380,7 @@ class OutletRepository {
               'tax_mode': d.taxMode.wireName,
               'fssai_no': fssai,
               'gstin': gstin,
+              'upi_vpa': upi,
             })),
           ));
 

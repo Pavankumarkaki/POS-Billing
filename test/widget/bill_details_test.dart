@@ -313,6 +313,92 @@ void main() {
     });
   });
 
+  group('the UPI ID', () {
+    Future<void> enterUpi(WidgetTester tester, String text) async {
+      await tester.enterText(find.byKey(const Key('upi-field')), text);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> save(WidgetTester tester) async {
+      final button = find.byKey(const Key('save-bill-details'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is offered, empty until one is saved', (tester) async {
+      await show(tester);
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('upi-field')))
+            .controller!
+            .text,
+        '',
+      );
+    });
+
+    testWidgets('is offered for an unregistered outlet too', (tester) async {
+      // A stall with no GST registration takes UPI as much as anyone.
+      await db.close();
+      await seed(mode: TaxMode.unregistered);
+      await show(tester);
+      expect(find.byKey(const Key('upi-field')), findsOneWidget);
+    });
+
+    testWidgets('saves without asking about tax invoices', (tester) async {
+      await show(tester);
+      await enterUpi(tester, 'Annapurna@OkAxis');
+      await save(tester);
+
+      expect(find.byKey(const Key('confirm-tax-mode')), findsNothing);
+      expect(find.text('Saved.'), findsOneWidget);
+      expect((await outlet()).upiVpa, 'annapurna@okaxis');
+    });
+
+    testWidgets('a malformed one is refused with a reason', (tester) async {
+      await show(tester);
+      await enterUpi(tester, 'annapurna@');
+      await save(tester);
+
+      expect(find.textContaining('UPI ID does not look right'), findsOneWidget);
+      expect((await outlet()).upiVpa, isNull);
+    });
+
+    testWidgets('spaces cannot be typed into it', (tester) async {
+      await show(tester);
+      await enterUpi(tester, 'anna purna@okaxis');
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('upi-field')))
+            .controller!
+            .text,
+        'annapurna@okaxis',
+      );
+    });
+
+    testWidgets('clearing it removes the QR code', (tester) async {
+      await OutletRepository(db).updateBillDetails(
+        const BillDetails(
+          fssaiNo: '12345678901234',
+          taxMode: TaxMode.regular5,
+          gstin: '37ABCDE1234F1Z5',
+          upiVpa: 'annapurna@okaxis',
+        ),
+        byUserId: ownerId,
+      );
+      await show(tester);
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('upi-field')))
+            .controller!
+            .text,
+        'annapurna@okaxis',
+      );
+
+      await enterUpi(tester, '');
+      await save(tester);
+      expect((await outlet()).upiVpa, isNull);
+    });
+  });
+
   group('permissions', () {
     testWidgets('staff cannot save, even reaching the button somehow',
         (tester) async {

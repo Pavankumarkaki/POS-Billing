@@ -131,6 +131,30 @@ Check on the paper:
 > If anything on the paper disagrees with the screen, stop and tell me. That is
 > the most serious class of bug this app can have.
 
+### 3a. The UPI QR code
+
+Settings → Bill details → **UPI ID**, enter the restaurant's real UPI ID, Save.
+Then ring up a bill of a small amount, say ₹10, and charge it as **UPI**.
+The code asks only for the part recorded as UPI, so a cash bill gets none.
+
+- [ ] A QR code prints under the totals, captioned *Scan to pay ₹10.00 by UPI*.
+- [ ] **Scan it with PhonePe, Google Pay or Paytm. Do not pay yet.** The app
+      should show the restaurant's name, the right UPI ID and **exactly the
+      UPI amount**, already filled in.
+- [ ] Ring up a **split** bill, part cash and part UPI. The code and its
+      caption ask for **the UPI part only**, not the total.
+- [ ] A bill charged entirely in **cash** prints **no** QR code.
+- [ ] Pay the ₹10. It arrives in the restaurant's account. This is the only
+      way to know the ID was typed correctly: the app can only check its shape.
+- [ ] **On a 58 mm printer, read the small text closely**: the date, the
+      FSSAI number, the GSTIN, and every `1`, `l` and `I`. A `1` that prints as
+      an apostrophe is the fault this was changed to fix.
+- [ ] The QR scans first time on paper. A smudged or faint code is a printer
+      darkness problem, not an app one; note the printer model if it happens.
+- [ ] Ring up an **aggregator** order. It prints **no** QR code: the customer
+      has already paid the aggregator.
+- [ ] Clear the UPI ID in Settings and save. The next bill has no QR code.
+
 ---
 
 ## 4. Reconnecting after the printer sleeps

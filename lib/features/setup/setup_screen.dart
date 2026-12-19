@@ -27,6 +27,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   final _phone = TextEditingController();
   final _fssai = TextEditingController();
   final _gstin = TextEditingController();
+  final _upi = TextEditingController();
   final _ownerName = TextEditingController();
   final _pin = TextEditingController();
   final _confirmPin = TextEditingController();
@@ -45,6 +46,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
       _phone,
       _fssai,
       _gstin,
+      _upi,
       _ownerName,
       _pin,
       _confirmPin,
@@ -63,6 +65,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
         taxMode: _taxMode,
         gstin: _gstin.text.trim().isEmpty ? null : _gstin.text,
         pricesIncludeTax: _pricesIncludeTax,
+        upiVpa: _upi.text.trim().isEmpty ? null : _upi.text,
         ownerName: _ownerName.text,
         ownerPin: _pin.text,
         devicePrefix: _devicePrefix.text,
@@ -194,6 +197,25 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                       label: 'Menu prices already include tax',
                       value: _pricesIncludeTax,
                       onChanged: (v) => setState(() => _pricesIncludeTax = v),
+                    ),
+                  ],
+                ),
+
+                _Section(
+                  title: 'UPI payments',
+                  children: [
+                    _Field(
+                      key: const Key('setup-upi-field'),
+                      controller: _upi,
+                      label: 'UPI ID (optional)',
+                      hint: 'For example name@okaxis. Each bill prints a QR '
+                          'code for its total. You can add this later in '
+                          'Settings.',
+                      keyboardType: TextInputType.emailAddress,
+                      textCapitalization: TextCapitalization.none,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                      ],
                     ),
                   ],
                 ),
@@ -341,6 +363,7 @@ class _Section extends StatelessWidget {
 
 class _Field extends StatelessWidget {
   const _Field({
+    super.key,
     required this.controller,
     required this.label,
     this.hint,
