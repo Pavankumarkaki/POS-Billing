@@ -59,12 +59,16 @@ class SavedBill {
     required this.createdAt,
     required this.computed,
     required this.payments,
+    required this.tokenNo,
   });
 
   final String id;
   final InvoiceNo invoiceNo;
   final int deviceSeq;
   final BusinessDate businessDate;
+
+  /// Today's token, from 1. See `Bills.tokenNo`.
+  final int tokenNo;
   final DateTime createdAt;
   final ComputedBill computed;
   final List<PaymentIntent> payments;
@@ -194,6 +198,19 @@ class BillRepository {
       failAt?.call(SaleStage.afterSequenceClaim);
 
       // --- 2. the bill -------------------------------------------------
+      // The token: one more than the bills already rung up this business
+      // day. Counted inside the transaction, like the sequence, so two
+      // sales cannot share one. Cancelled bills count too: their token was
+      // called once and should not be called again for someone else.
+      final countToday = _db.bills.id.count();
+      final tokenNo = await (_db.selectOnly(_db.bills)
+                ..addColumns([countToday])
+                ..where(_db.bills.businessDate
+                    .equalsValue(businessDate)))
+              .map((r) => r.read(countToday)!)
+              .getSingle() +
+          1;
+
       final billId = _newId();
       await _db.into(_db.bills).insert(BillsCompanion.insert(
             id: billId,
@@ -225,6 +242,7 @@ class BillRepository {
             outletFssaiNo: Value(outlet.fssaiNo),
             outletGstin: Value(outlet.gstin),
             outletSacCode: Value(outlet.sacCode),
+            tokenNo: Value(tokenNo),
           ));
       failAt?.call(SaleStage.afterBillInsert);
 
@@ -280,6 +298,7 @@ class BillRepository {
         createdAt: now,
         userId: userId,
         status: BillStatus.paid,
+        tokenNo: tokenNo,
       );
 
       await _db.into(_db.auditLog).insert(AuditLogCompanion.insert(
@@ -314,6 +333,7 @@ class BillRepository {
         createdAt: now,
         computed: computed,
         payments: payments,
+        tokenNo: tokenNo,
       );
     });
   }
@@ -490,10 +510,12 @@ class BillRepository {
     required DateTime createdAt,
     required String userId,
     required BillStatus status,
+    required int? tokenNo,
   }) =>
       {
         'invoice_no': invoiceNo,
         'business_date': businessDate.iso,
+        'token_no': tokenNo,
         'created_at': createdAt.toIso8601String(),
         'created_by': userId,
         'status': status.wireName,
@@ -559,6 +581,7 @@ Map<String, Object?> billJsonFromRows({
 }) => {
   'invoice_no': bill.invoiceNo,
   'business_date': bill.businessDate.iso,
+  'token_no': bill.tokenNo,
   'created_at': bill.createdAt.toIso8601String(),
   'created_by': bill.createdBy,
   'status': bill.status.wireName,

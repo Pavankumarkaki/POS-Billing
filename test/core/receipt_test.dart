@@ -72,6 +72,7 @@ ReceiptDoc build({
   String footer = '',
   String? upi,
   List<({PaymentMode mode, Paise amount})>? payments,
+  int? tokenNo,
 }) {
   final bill = priced(mode: mode, orderType: orderType, mixedRates: mixedRates);
   return buildReceipt(
@@ -107,6 +108,7 @@ ReceiptDoc build({
     cancelled: cancelled,
     cancelReason: cancelReason,
     showTelugu: showTelugu,
+    tokenNo: tokenNo,
   );
 }
 
@@ -125,7 +127,11 @@ List<String> textOf(ReceiptDoc doc) => [
               data,
               ?caption,
             ],
-          DividerBlock() || SpacerBlock() || RulerBlock() => <String>[],
+          DividerBlock() ||
+          SpacerBlock() ||
+          RulerBlock() ||
+          ItemHeaderBlock() =>
+            <String>[],
         },
     ];
 
@@ -379,6 +385,75 @@ void main() {
     test('a custom footer is printed', () {
       expect(has(build(footer: 'Thank you, come again'),
           'Thank you, come again'), isTrue);
+      expect(has(build(footer: 'Thank you, come again'), kDefaultBillFooter),
+          isFalse);
+    });
+
+    test('with no footer set, a thank-you is printed anyway', () {
+      expect(has(build(), kDefaultBillFooter), isTrue);
+    });
+
+    test('the thank-you is the last text, between two rules', () {
+      final blocks = build(upi: 'annapurna@okaxis', payments: const [
+        (mode: PaymentMode.upi, amount: Paise(25200)),
+      ]).blocks.where((b) => b is! SpacerBlock).toList();
+      final at = blocks.indexWhere(
+          (b) => b is TextLine && b.text == kDefaultBillFooter);
+      expect(blocks[at - 1], isA<DividerBlock>());
+      expect(blocks[at + 1], isA<DividerBlock>());
+      expect(at + 2, blocks.length, reason: 'after the UPI QR, not before');
+    });
+  });
+
+  group('the item table', () {
+    test('has its headings, between rules', () {
+      final blocks = build().blocks;
+      final at = blocks.indexWhere((b) => b is ItemHeaderBlock);
+      expect(at, greaterThan(0));
+      expect(blocks[at - 1], isA<DividerBlock>());
+      expect(blocks[at + 1], isA<DividerBlock>());
+    });
+
+    test('every row carries its unit price, even for one of something', () {
+      final row = build().blocks.whereType<ItemRowBlock>().single;
+      expect(row.qty, 1);
+      expect(row.unitPrice, '240.00');
+      expect(row.amount, '240.00');
+    });
+
+    test('the total quantity is printed under it', () {
+      final doc = build(mixedRates: true);
+      final qty = doc.blocks
+          .whereType<TwoColumn>()
+          .singleWhere((b) => b.left == 'Total Qty');
+      expect(qty.right, '2');
+    });
+  });
+
+  group('the token number', () {
+    test('is printed large and bold when there is one', () {
+      final line = build(tokenNo: 17)
+          .blocks
+          .whereType<TextLine>()
+          .singleWhere((b) => b.text == 'TOKEN 17');
+      expect(line.scale, TextScale.token);
+      expect(line.bold, isTrue);
+      expect(line.align, Align.centre);
+    });
+
+    test('sits under the shop details, before the document heading', () {
+      final texts = textOf(build(tokenNo: 3));
+      expect(texts.indexOf('TOKEN 3'),
+          greaterThan(texts.indexOf('FSSAI: 12345678901234')));
+      expect(texts.indexOf('TOKEN 3'), lessThan(texts.indexOf('TAX INVOICE')));
+    });
+
+    test('is left off a bill that has none, rather than invented', () {
+      expect(has(build(), 'TOKEN'), isFalse);
+    });
+
+    test('is kept on a reprint', () {
+      expect(has(build(tokenNo: 5, duplicate: true), 'TOKEN 5'), isTrue);
     });
   });
 

@@ -482,6 +482,16 @@ class _Saved extends StatelessWidget {
               saved.computed.total.rupees,
               style: const TextStyle(fontSize: 20),
             ),
+            const SizedBox(height: AppSpace.sm),
+            // The same token the receipt prints, for calling the order out.
+            Text(
+              'Token ${saved.tokenNo}',
+              key: const Key('saved-token'),
+              style: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             const SizedBox(height: AppSpace.lg),
 
             if (printing)

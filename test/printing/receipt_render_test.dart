@@ -229,7 +229,10 @@ void main() {
       final withTe = await render(tester, sampleDoc(telugu: true), width: 576);
       final without = await render(tester, sampleDoc(telugu: false), width: 576);
       expect(withTe.height, greaterThan(without.height));
-      expect(withTe.inkCoverage, greaterThan(without.inkCoverage));
+      // Dots, not coverage: names now wrap in the item column, so the
+      // English-only receipt is dense too and the RATIO can fall even though
+      // the Telugu adds ink.
+      expect(withTe.blackPixels, greaterThan(without.blackPixels));
     });
 
     testWidgets('a reprint is taller, because DUPLICATE is on it',

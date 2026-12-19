@@ -33,6 +33,9 @@ enum TextScale {
 
   /// The shop name, the grand total, DUPLICATE.
   large,
+
+  /// The token number, big enough to read across a counter.
+  token,
 }
 
 /// One thing on the receipt.
@@ -70,22 +73,31 @@ class TwoColumn extends ReceiptBlock {
   final TextScale scale;
 }
 
-/// An item row: quantity and name on the left, amount on the right, with the
-/// Telugu name underneath when there is one.
+/// The headings over the item table: Item, Qty, Price, Amount.
+class ItemHeaderBlock extends ReceiptBlock {
+  const ItemHeaderBlock();
+}
+
+/// A row of the item table: the name in the first column, wrapping within it,
+/// with the Telugu name underneath when there is one; then the quantity, the
+/// unit price and the amount in columns of their own.
+///
+/// The renderer sizes the number columns to the widest value across every
+/// row, so the figures line up down the receipt and the name gets the rest.
 class ItemRowBlock extends ReceiptBlock {
   const ItemRowBlock({
     required this.qty,
     required this.name,
+    required this.unitPrice,
     required this.amount,
     this.nameTe,
-    this.unitPrice,
   });
 
   final int qty;
   final String name;
   final String? nameTe;
+  final String unitPrice;
   final String amount;
-  final String? unitPrice;
 }
 
 /// A horizontal rule.
@@ -176,6 +188,9 @@ class ReceiptLine {
 const String kCompositionDeclaration =
     'Composition taxable person, not eligible to collect tax on supplies.';
 
+/// The thank-you printed when the outlet has not set a footer of its own.
+const String kDefaultBillFooter = 'Thank you, visit again!';
+
 /// Builds the receipt.
 ///
 /// [showTelugu] adds the Telugu item name under each English one. It does not
@@ -194,6 +209,7 @@ ReceiptDoc buildReceipt({
   bool cancelled = false,
   String? cancelReason,
   bool showTelugu = true,
+  int? tokenNo,
 }) {
   final blocks = <ReceiptBlock>[];
 
@@ -253,6 +269,22 @@ ReceiptDoc buildReceipt({
     ));
   }
 
+  // --- the token, for calling out orders in turn -----------------------
+  // Printed large so it can be read across the counter. Null for bills
+  // saved before tokens existed: a reprint of one prints no token rather
+  // than an invented one.
+  if (tokenNo != null) {
+    blocks
+      ..add(const DividerBlock())
+      ..add(TextLine(
+        'TOKEN $tokenNo',
+        align: Align.centre,
+        bold: true,
+        scale: TextScale.token,
+      ))
+      ..add(const DividerBlock());
+  }
+
   // --- what this document is ------------------------------------------
   blocks
     ..add(const SpacerBlock())
@@ -284,20 +316,26 @@ ReceiptDoc buildReceipt({
   }
 
   // --- the items ------------------------------------------------------
-  blocks.add(const DividerBlock());
+  blocks
+    ..add(const DividerBlock())
+    ..add(const ItemHeaderBlock())
+    ..add(const DividerBlock());
   for (final l in lines) {
     blocks.add(ItemRowBlock(
       qty: l.qty,
       name: l.name,
       nameTe: showTelugu ? l.nameTe : null,
+      unitPrice: l.unitPrice.plain,
       amount: l.lineTotal.plain,
-      unitPrice: l.qty > 1 ? l.unitPrice.plain : null,
     ));
   }
   blocks.add(const DividerBlock());
 
   // --- the money ------------------------------------------------------
-  blocks.add(TwoColumn('Subtotal', bill.subtotal.plain));
+  final totalQty = lines.fold(0, (sum, l) => sum + l.qty);
+  blocks
+    ..add(TwoColumn('Total Qty', '$totalQty', scale: TextScale.small))
+    ..add(TwoColumn('Subtotal', bill.subtotal.plain));
 
   if (bill.discount.isPositive) {
     blocks.add(TwoColumn('Discount', '-${bill.discount.plain}'));
@@ -325,7 +363,7 @@ ReceiptDoc buildReceipt({
     ..add(const DividerBlock())
     ..add(TwoColumn(
       'TOTAL',
-      bill.total.plain,
+      bill.total.rupees,
       bold: true,
       scale: TextScale.large,
     ));
@@ -392,15 +430,17 @@ ReceiptDoc buildReceipt({
       ));
   }
 
-  if (outlet.billFooter.isNotEmpty) {
-    blocks
-      ..add(const SpacerBlock())
-      ..add(TextLine(
-        outlet.billFooter,
-        align: Align.centre,
-        scale: TextScale.small,
-      ));
-  }
+  // The thank-you, between rules, as the last thing on the paper. The
+  // outlet's own footer when it has set one in Settings.
+  blocks
+    ..add(const SpacerBlock())
+    ..add(const DividerBlock())
+    ..add(TextLine(
+      outlet.billFooter.isNotEmpty ? outlet.billFooter : kDefaultBillFooter,
+      align: Align.centre,
+      bold: true,
+    ))
+    ..add(const DividerBlock());
 
   blocks.add(const SpacerBlock(2));
 
