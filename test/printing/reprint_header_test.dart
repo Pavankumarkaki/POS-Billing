@@ -71,7 +71,7 @@ void main() {
 
   tearDown(() => db.close());
 
-  Future<SavedBill> sell() async {
+  Future<SavedBill> sell({PaymentMode paidBy = PaymentMode.cash}) async {
     final outlet = await db.select(db.outlets).getSingle();
     final computed = computeBill(
       cart: [
@@ -91,7 +91,7 @@ void main() {
     );
     return BillRepository(db).commitSale(
       computed: computed,
-      payments: [PaymentIntent(PaymentMode.cash, computed.total)],
+      payments: [PaymentIntent(paidBy, computed.total)],
       deviceId: deviceId,
       userId: ownerId,
     );
@@ -170,6 +170,66 @@ void main() {
 
       expect(text, contains('99999999999999'));
       expect(text, isNot(contains('12345678901234')));
+    });
+  });
+
+  group('the UPI QR code, set from Settings', () {
+    // The QR block was built and tested long before anything could set the
+    // UPI ID, so in a real install it never printed. These follow the whole
+    // path: Settings saves it, a bill is rung up, the receipt carries it.
+    const details = BillDetails(
+      fssaiNo: '12345678901234',
+      taxMode: TaxMode.regular5,
+      gstin: '37ABCDE1234F1Z5',
+    );
+
+    test('appears on the next bill, for that bill\'s total', () async {
+      await outlets.updateBillDetails(
+        details.copyWith(upiVpa: 'Annapurna@OkAxis'),
+        byUserId: ownerId,
+      );
+
+      final bill = await sell(paidBy: PaymentMode.upi);
+      final doc = await printing.buildDocFor(bill.id);
+      final qr = doc!.blocks.whereType<QrBlock>().single;
+
+      expect(qr.data, contains('pa=annapurna%40okaxis'));
+      expect(qr.data, contains('am=252.00'));
+    });
+
+    test('is absent when no UPI ID is set', () async {
+      final bill = await sell(paidBy: PaymentMode.upi);
+      final doc = await printing.buildDocFor(bill.id);
+      expect(doc!.blocks.whereType<QrBlock>(), isEmpty);
+    });
+
+    test('is absent on a bill paid in cash, which is already settled',
+        () async {
+      await outlets.updateBillDetails(
+        details.copyWith(upiVpa: 'annapurna@okaxis'),
+        byUserId: ownerId,
+      );
+      final bill = await sell();
+      final doc = await printing.buildDocFor(bill.id);
+      expect(doc!.blocks.whereType<QrBlock>(), isEmpty);
+    });
+
+    test('a reprint pays into today\'s account, not the old one', () async {
+      // Deliberately live, unlike the header: money should go where the
+      // restaurant takes it now.
+      await outlets.updateBillDetails(
+        details.copyWith(upiVpa: 'old@okaxis'),
+        byUserId: ownerId,
+      );
+      final bill = await sell(paidBy: PaymentMode.upi);
+      await outlets.updateBillDetails(
+        details.copyWith(upiVpa: 'new@ybl'),
+        byUserId: ownerId,
+      );
+
+      final doc = await printing.buildDocFor(bill.id, duplicate: true);
+      final qr = doc!.blocks.whereType<QrBlock>().single;
+      expect(qr.data, contains('pa=new%40ybl'));
     });
   });
 }

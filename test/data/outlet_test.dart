@@ -532,6 +532,117 @@ void main() {
     });
   });
 
+  group('the UPI ID', () {
+    const base = BillDetails(
+      fssaiNo: '12345678901234',
+      taxMode: TaxMode.regular5,
+      gstin: '37ABCDE1234F1Z5',
+    );
+
+    test('saves, trimmed and lower-cased', () async {
+      final changed = await repo.updateBillDetails(
+        base.copyWith(upiVpa: ' Annapurna@OkAxis '),
+        byUserId: ownerId,
+      );
+      expect(changed, isTrue);
+      expect((await outlet()).upiVpa, 'annapurna@okaxis');
+      expect((await repo.current())!.upiVpa, 'annapurna@okaxis');
+    });
+
+    test('on its own is a change, logged as a setting and not a tax mode',
+        () async {
+      await repo.updateBillDetails(
+        base.copyWith(upiVpa: 'annapurna@okaxis'),
+        byUserId: ownerId,
+      );
+      final entries = await db.select(db.auditLog).get();
+      expect(
+        entries.where((e) => e.action == AuditAction.taxModeChanged),
+        isEmpty,
+      );
+      final entry =
+          entries.lastWhere((e) => e.action == AuditAction.settingChanged);
+      expect(entry.after, contains('annapurna@okaxis'));
+      expect(await db.select(db.taxProfileHistory).get(), hasLength(1),
+          reason: 'no tax profile row for a payment detail');
+    });
+
+    test('saving the same one again is not a change', () async {
+      await repo.updateBillDetails(
+        base.copyWith(upiVpa: 'annapurna@okaxis'),
+        byUserId: ownerId,
+      );
+      final again = await repo.updateBillDetails(
+        base.copyWith(upiVpa: 'Annapurna@okaxis'),
+        byUserId: ownerId,
+      );
+      expect(again, isFalse, reason: 'only the case differs');
+    });
+
+    test('clearing it stores none, so the QR code stops', () async {
+      await repo.updateBillDetails(
+        base.copyWith(upiVpa: 'annapurna@okaxis'),
+        byUserId: ownerId,
+      );
+      await repo.updateBillDetails(
+        base.copyWith(upiVpa: ''),
+        byUserId: ownerId,
+      );
+      expect((await outlet()).upiVpa, isNull);
+      final entry = (await db.select(db.auditLog).get())
+          .lastWhere((e) => e.action == AuditAction.settingChanged);
+      expect(entry.before, contains('annapurna@okaxis'),
+          reason: 'the old ID is recoverable from the log');
+    });
+
+    test('a malformed one is refused and the stored one survives', () async {
+      await repo.updateBillDetails(
+        base.copyWith(upiVpa: 'annapurna@okaxis'),
+        byUserId: ownerId,
+      );
+      await expectLater(
+        repo.updateBillDetails(
+          base.copyWith(upiVpa: 'annapurna@'),
+          byUserId: ownerId,
+        ),
+        throwsA(isA<OutletError>().having(
+          (e) => e.message,
+          'message',
+          contains('UPI ID'),
+        )),
+      );
+      expect((await outlet()).upiVpa, 'annapurna@okaxis');
+    });
+
+    test('staff cannot change it', () async {
+      // It decides whose account the money goes into.
+      await expectLater(
+        repo.updateBillDetails(
+          base.copyWith(upiVpa: 'kiran@ybl'),
+          byUserId: staffId,
+        ),
+        throwsA(isA<OutletError>()),
+      );
+      expect((await outlet()).upiVpa, isNull);
+    });
+
+    test('is kept when the tax mode changes', () async {
+      await repo.updateBillDetails(
+        base.copyWith(upiVpa: 'annapurna@okaxis'),
+        byUserId: ownerId,
+      );
+      await repo.updateBillDetails(
+        const BillDetails(
+          fssaiNo: '12345678901234',
+          taxMode: TaxMode.unregistered,
+          upiVpa: 'annapurna@okaxis',
+        ),
+        byUserId: ownerId,
+      );
+      expect((await outlet()).upiVpa, 'annapurna@okaxis');
+    });
+  });
+
   group('the name, address and phone', () {
     test('save, and reach the bills printed after', () async {
       final changed = await repo.updateIdentity(

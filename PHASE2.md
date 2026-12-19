@@ -33,7 +33,7 @@ app. This is the same shape as the FSSAI gap that was just fixed: a repository
 method with no screen. No decision from you or the CA is needed to do any of
 them.
 
-### A1. The UPI QR code can never print
+### A1. The UPI QR code can never print. **DONE 2026-12-19**
 
 `core/receipt.dart:366` prints a UPI QR when `outlet.upiVpa` is set, and the
 block is covered by `receipt_render_test.dart` and `sample_receipts_test.dart`.
@@ -47,6 +47,42 @@ validation of the VPA shape. Small.
 Why it is first: UPI is how most customers in Andhra Pradesh pay, the feature
 is already written and tested, and it is currently dead code. Best value per
 line in this document.
+
+**Built.** An optional **UPI ID** field in first-run setup and in Settings →
+Bill details, owner only like the rest of that card. `core/upi.dart` checks
+the shape (`handle@provider`, no spaces, letters-only provider) and stores it
+trimmed and lower-cased, since UPI IDs ignore case and a phone keyboard
+capitalises the first letter unasked. A blank field stores null, which prints
+no code. A change is audit-logged with before and after, as a setting change.
+
+One fix came with it. The receipt printed the QR on every bill that was not
+cancelled, which included aggregator orders: a "Scan to pay" code on a packet
+the customer already paid Swiggy or Zomato for invites a second payment. It is
+now left off those.
+
+The app can only check the shape. Whether the ID is the restaurant's real
+account is checked by scanning and paying once, which is HARDWARE_TEST.md §3a.
+
+**Corrected after the first receipt from a phone, the same day.** Two faults
+showed on a real 58 mm bill paid ₹500 cash and ₹300 UPI:
+
+- **The code asked for the whole ₹800.** Payment is recorded before the
+  receipt prints, so a code for the total asks a customer to pay again what
+  they already paid in cash. It now asks only for the amount recorded as UPI,
+  says that amount in its caption, and is left off any bill with no UPI part.
+- **Small text lost its thin strokes on 58 mm.** Scaled straight down, small
+  text was about 12 dots tall with strokes about one dot wide, and the 50%
+  cut-off to black and white dropped any stroke that fell between two dots:
+  every `1` printed as an apostrophe, and `l` and `I` vanished, in dates, the
+  FSSAI number and the GSTIN. On narrow heads text now shrinks to no less than
+  80% of its 80 mm size, regular text is drawn semi-bold, and a pixel is
+  inked below luminance 176 rather than 128. A 58 mm bill is about 13% longer.
+  80 mm output is unchanged. `receipt_render_test.dart` renders ten of each
+  thin character at 384 dots and requires all ten strokes; the old renderer
+  kept 5 of 10.
+
+Run on a vivo phone (Android 16) through Save to a file. Not yet printed on
+paper.
 
 ### A2. Staff management has no screen. **DONE 2026-11-09**
 

@@ -383,8 +383,12 @@ void main() {
   });
 
   group('the UPI QR', () {
-    test('is included when a VPA is configured', () {
-      final doc = build(upi: 'annapurna@okaxis');
+    // The bill is 252.00. Payment is recorded before the receipt prints, so
+    // the code asks only for what the cashier recorded as UPI.
+    const allUpi = [(mode: PaymentMode.upi, amount: Paise(25200))];
+
+    test('is included when a VPA is set and the bill was paid by UPI', () {
+      final doc = build(upi: 'annapurna@okaxis', payments: allUpi);
       final qr = doc.blocks.whereType<QrBlock>().toList();
       expect(qr, hasLength(1));
       expect(qr.single.data, startsWith('upi://pay?'));
@@ -393,17 +397,84 @@ void main() {
       expect(qr.single.data, contains('cu=INR'));
     });
 
-    test('is omitted when no VPA is set', () {
-      expect(build().blocks.whereType<QrBlock>(), isEmpty);
+    test('on a split bill, asks only for the UPI part', () {
+      // The bug a real receipt showed: 500 cash plus 300 UPI on an 800 bill
+      // printed a code for 800, so scanning it overpaid by 500.
+      final doc = build(upi: 'annapurna@okaxis', payments: [
+        (mode: PaymentMode.cash, amount: const Paise(15200)),
+        (mode: PaymentMode.upi, amount: const Paise(10000)),
+      ]);
+      final qr = doc.blocks.whereType<QrBlock>().single;
+      expect(qr.data, contains('am=100.00'));
+      expect(qr.data, isNot(contains('am=252.00')));
     });
 
-    test('is omitted on a cancelled bill, which must not invite payment', () {
-      final doc = build(upi: 'annapurna@okaxis', cancelled: true);
+    test('the caption says the amount, so a split bill is not misread', () {
+      final doc = build(upi: 'annapurna@okaxis', payments: [
+        (mode: PaymentMode.cash, amount: const Paise(15200)),
+        (mode: PaymentMode.upi, amount: const Paise(10000)),
+      ]);
+      expect(
+        doc.blocks.whereType<QrBlock>().single.caption,
+        'Scan to pay ₹100.00 by UPI',
+      );
+    });
+
+    test('two UPI payments are added together', () {
+      final doc = build(upi: 'annapurna@okaxis', payments: [
+        (mode: PaymentMode.upi, amount: const Paise(20000)),
+        (mode: PaymentMode.upi, amount: const Paise(5200)),
+      ]);
+      expect(doc.blocks.whereType<QrBlock>().single.data,
+          contains('am=252.00'));
+    });
+
+    test('is omitted on an all-cash bill, which is already paid', () {
+      final doc = build(upi: 'annapurna@okaxis');
       expect(doc.blocks.whereType<QrBlock>(), isEmpty);
     });
 
+    test('is omitted for card and credit too', () {
+      for (final mode in [PaymentMode.card, PaymentMode.credit]) {
+        final doc = build(
+          upi: 'annapurna@okaxis',
+          payments: [(mode: mode, amount: const Paise(25200))],
+        );
+        expect(doc.blocks.whereType<QrBlock>(), isEmpty, reason: '$mode');
+      }
+    });
+
+    test('is omitted when no VPA is set', () {
+      expect(build(payments: allUpi).blocks.whereType<QrBlock>(), isEmpty);
+    });
+
+    test('is omitted on a cancelled bill, which must not invite payment', () {
+      final doc =
+          build(upi: 'annapurna@okaxis', cancelled: true, payments: allUpi);
+      expect(doc.blocks.whereType<QrBlock>(), isEmpty);
+    });
+
+    test('is omitted on an aggregator order, which is already paid', () {
+      // Even if a UPI payment were somehow recorded against one.
+      final doc = build(
+        upi: 'annapurna@okaxis',
+        orderType: OrderType.aggregator,
+        payments: allUpi,
+      );
+      expect(doc.blocks.whereType<QrBlock>(), isEmpty);
+    });
+
+    test('is printed on takeaway', () {
+      final doc = build(
+        upi: 'annapurna@okaxis',
+        orderType: OrderType.takeaway,
+        payments: allUpi,
+      );
+      expect(doc.blocks.whereType<QrBlock>(), hasLength(1));
+    });
+
     test('the amount is in rupees, as UPI apps expect', () {
-      final doc = build(upi: 'x@y');
+      final doc = build(upi: 'x@y', payments: allUpi);
       final data = doc.blocks.whereType<QrBlock>().single.data;
       expect(data, contains('am=252.00'));
       expect(data, isNot(contains('am=25200')));

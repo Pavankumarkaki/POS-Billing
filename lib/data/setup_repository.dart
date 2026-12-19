@@ -15,6 +15,7 @@ import '../core/domain.dart';
 import '../core/invoice_no.dart';
 import '../core/pin.dart';
 import '../core/tax.dart';
+import '../core/upi.dart';
 import 'bill_repository.dart' show isValidFssai;
 import 'db.dart';
 
@@ -137,6 +138,13 @@ class SetupRepository {
     final pinProblem = pinRejectionReason(d.ownerPin);
     if (pinProblem != null) problems.add(pinProblem);
 
+    // Optional, but if given it has to be one a UPI app can pay: a typo here
+    // prints a QR code on every bill that pays nobody.
+    final upi = d.upiVpa?.trim() ?? '';
+    if (upi.isNotEmpty && !isValidUpiVpa(upi)) {
+      problems.add(kUpiVpaProblem);
+    }
+
     if (!InvoiceNo.isValidDevicePrefix(d.devicePrefix)) {
       problems.add('The device letter must be a single letter, A to Z.');
     }
@@ -181,7 +189,7 @@ class SetupRepository {
             taxMode: d.taxMode,
             pricesIncludeTax: Value(d.pricesIncludeTax),
             billFooter: Value(d.billFooter.trim()),
-            upiVpa: Value(d.upiVpa?.trim()),
+            upiVpa: Value(storedUpiVpa(d.upiVpa)),
             businessDayCutoffMinutes: Value(d.businessDayCutoffMinutes),
             sacCode: Value(d.sacCode),
           ));
@@ -230,6 +238,7 @@ class SetupRepository {
               'device_prefix': d.devicePrefix.toUpperCase(),
               'business_day_cutoff_minutes': d.businessDayCutoffMinutes,
               'sac_code': d.sacCode,
+              'upi_vpa': storedUpiVpa(d.upiVpa),
               'owner_name': d.ownerName.trim(),
               // The PIN and its hash are deliberately absent.
             })),

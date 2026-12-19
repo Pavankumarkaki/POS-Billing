@@ -1,4 +1,5 @@
-/// The Bill details card in Settings: tax type, FSSAI licence, GSTIN.
+/// The Bill details card in Settings: tax type, FSSAI licence, GSTIN, and the
+/// UPI ID that the receipt's "Scan to pay" QR code pays into.
 ///
 /// From the design canvas's Settings artboard, which shows these three next to
 /// the printer card. Until now they could only be set during first-run setup,
@@ -18,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/domain.dart';
 import '../../core/tax.dart';
+import '../../core/upi.dart';
 import '../../data/outlet_repository.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
@@ -33,6 +35,7 @@ class BillDetailsSection extends ConsumerStatefulWidget {
 class _BillDetailsSectionState extends ConsumerState<BillDetailsSection> {
   final _fssai = TextEditingController();
   final _gstin = TextEditingController();
+  final _upi = TextEditingController();
 
   /// Null until the stored details arrive, then the edited copy.
   BillDetails? _edited;
@@ -48,6 +51,7 @@ class _BillDetailsSectionState extends ConsumerState<BillDetailsSection> {
   void dispose() {
     _fssai.dispose();
     _gstin.dispose();
+    _upi.dispose();
     super.dispose();
   }
 
@@ -56,12 +60,14 @@ class _BillDetailsSectionState extends ConsumerState<BillDetailsSection> {
     _edited = stored;
     _fssai.text = stored.fssaiNo;
     _gstin.text = stored.gstin ?? '';
+    _upi.text = stored.upiVpa ?? '';
   }
 
   BillDetails get _draft => BillDetails(
         fssaiNo: _fssai.text.trim(),
         taxMode: _edited!.taxMode,
         gstin: _gstin.text.trim(),
+        upiVpa: _upi.text.trim(),
       );
 
   bool get _dirty {
@@ -73,7 +79,8 @@ class _BillDetailsSectionState extends ConsumerState<BillDetailsSection> {
         BillDetails.modeHasGstin(d.taxMode) ? (d.gstin ?? '') : '';
     return d.fssaiNo != s.fssaiNo ||
         d.taxMode != s.taxMode ||
-        draftGstin.toUpperCase() != storedGstin.toUpperCase();
+        draftGstin.toUpperCase() != storedGstin.toUpperCase() ||
+        (storedUpiVpa(d.upiVpa) ?? '') != (s.upiVpa ?? '');
   }
 
   Future<void> _save() async {
@@ -230,6 +237,25 @@ class _BillDetailsSectionState extends ConsumerState<BillDetailsSection> {
                 ),
               ),
             ],
+            const SizedBox(height: AppSpace.md),
+            TextField(
+              key: const Key('upi-field'),
+              controller: _upi,
+              enabled: !_busy,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              inputFormatters: [
+                FilteringTextInputFormatter.deny(RegExp(r'\s')),
+              ],
+              decoration: const InputDecoration(
+                labelText: 'UPI ID (optional)',
+                helperText: 'For example name@okaxis. Each bill prints a QR '
+                    'code for its total, paid into this account. Leave it '
+                    'empty for no QR code.',
+                helperMaxLines: 3,
+              ),
+              onChanged: (_) => setState(() => _message = null),
+            ),
             if (_message != null) ...[
               const SizedBox(height: AppSpace.md),
               Container(

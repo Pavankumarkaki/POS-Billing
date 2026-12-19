@@ -41,6 +41,30 @@ Future<MonoBitmap> render(
   return bmp!;
 }
 
+/// How many separate vertical strokes on [bmp] are at least [height] dots
+/// of unbroken ink: adjacent columns that qualify count as one stroke.
+int strokesAtLeast(MonoBitmap bmp, int height) {
+  var strokes = 0;
+  var inStroke = false;
+  for (var x = 0; x < bmp.width; x++) {
+    var run = 0;
+    var best = 0;
+    for (var y = 0; y < bmp.height; y++) {
+      final byte = bmp.bits[y * bmp.bytesPerRow + (x >> 3)];
+      if (byte & (0x80 >> (x & 7)) != 0) {
+        run++;
+        if (run > best) best = run;
+      } else {
+        run = 0;
+      }
+    }
+    final tall = best >= height;
+    if (tall && !inStroke) strokes++;
+    inStroke = tall;
+  }
+  return strokes;
+}
+
 ReceiptDoc sampleDoc({
   TaxMode mode = TaxMode.regular5,
   bool duplicate = false,
@@ -106,7 +130,12 @@ ReceiptDoc sampleDoc({
         lineTotal: const Paise(3000),
       ),
     ],
-    payments: [(mode: PaymentMode.cash, amount: bill.total)],
+    payments: [
+      (
+        mode: upi == null ? PaymentMode.cash : PaymentMode.upi,
+        amount: bill.total,
+      ),
+    ],
     cashierName: 'Ravi',
     duplicate: duplicate,
     showTelugu: telugu,
@@ -153,6 +182,33 @@ void main() {
       // Text scales down, so the receipt stays a similar shape rather than
       // getting much taller from wrapping.
       expect(narrow.height, lessThan(wide.height * 1.6));
+    });
+
+    testWidgets('on 58 mm, every small 1, l and I keeps its stroke',
+        (tester) async {
+      // From a real 58 mm receipt: small text scaled straight down drew
+      // strokes about one dot wide, and the midpoint cut-off dropped any
+      // stroke that fell half on one dot and half on the next. Every 1 in a
+      // date, an FSSAI number or a GSTIN printed as an apostrophe. Ten of
+      // each, centred, so they land at many different positions between
+      // dots: one alone at the margin can be lucky.
+      for (final glyph in ['1', 'l', 'I']) {
+        final bmp = await render(
+          tester,
+          ReceiptDoc(
+            blocks: [
+              TextLine(
+                List.filled(10, glyph).join(' '),
+                align: Align.centre,
+                scale: TextScale.small,
+              ),
+            ],
+            invoiceNo: 'stroke',
+          ),
+          width: 384,
+        );
+        expect(strokesAtLeast(bmp, 8), 10, reason: glyph);
+      }
     });
 
     testWidgets('a very long item name wraps instead of being cut off',

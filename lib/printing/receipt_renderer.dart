@@ -26,8 +26,16 @@ import 'qr.dart';
 
 /// Pixel metrics for an 80 mm head at 203 dpi (576 dots).
 ///
-/// Everything scales off [width], so a 58 mm printer at 384 dots gets
-/// proportionally smaller text rather than a clipped receipt.
+/// Layout scales off [width], so a 58 mm printer at 384 dots gets a narrower
+/// receipt rather than a clipped one. Text does not scale all the way down
+/// with it, and on a narrow head it is drawn heavier and inked more readily.
+///
+/// That is learned from a real 58 mm receipt. Scaled straight down, small
+/// text came out about 12 dots tall at a regular weight, so its strokes were
+/// about one dot wide and usually fell half on one dot and half on the next.
+/// Each half was lighter than the cut-off and neither was burned: every 1
+/// printed as an apostrophe, `l` and `I` vanished, and a GSTIN or a date was
+/// no longer readable. 80 mm output is unchanged.
 class ReceiptMetrics {
   const ReceiptMetrics({required this.width});
 
@@ -35,12 +43,32 @@ class ReceiptMetrics {
 
   double get scale => width / 576;
 
+  /// Narrower than the 80 mm head this layout was drawn for.
+  bool get narrow => width < 576;
+
+  /// What text sizes scale by: [scale], but never below 0.8, so 58 mm text
+  /// is 80% of the 80 mm size rather than 67%. Long lines wrap a little
+  /// sooner, which every text block already handles.
+  double get textScale => narrow && scale < 0.8 ? 0.8 : scale;
+
   double get margin => 12 * scale;
   double get contentWidth => width - margin * 2;
 
-  double get normalSize => 22 * scale;
-  double get smallSize => 18 * scale;
-  double get largeSize => 30 * scale;
+  double get normalSize => 22 * textScale;
+  double get smallSize => 18 * textScale;
+  double get largeSize => 30 * textScale;
+
+  /// Regular text on a narrow head is drawn semi-bold, so a stroke is
+  /// wide enough to cover a whole dot. Bold stays bold.
+  ui.FontWeight weight({required bool bold}) => bold
+      ? ui.FontWeight.w700
+      : (narrow ? ui.FontWeight.w600 : ui.FontWeight.w400);
+
+  /// The luminance below which a pixel is burned, 0 to 255. The midpoint at
+  /// 80 mm. Higher on a narrow head, so a stroke split across two dots still
+  /// burns at least one of them: a slightly heavier character is readable,
+  /// a missing stroke is not.
+  int get inkThreshold => narrow ? 176 : 128;
 
   double get lineGap => 4 * scale;
   double get dividerThickness => 1.5 * scale;
@@ -94,15 +122,26 @@ Future<MonoBitmap> renderReceipt(
     throw StateError('Could not read the rendered receipt back.');
   }
 
-  return _threshold(data.buffer.asUint8List(), width, height);
+  return _threshold(
+    data.buffer.asUint8List(),
+    width,
+    height,
+    metrics.inkThreshold,
+  );
 }
 
 /// Converts RGBA to one bit per pixel.
 ///
 /// A thermal head is binary: a dot is burned or it is not. Antialiased grey
-/// has to become one or the other, and the midpoint is the honest choice.
+/// has to become one or the other, at [threshold]; see
+/// [ReceiptMetrics.inkThreshold] for why it is not always the midpoint.
 /// Rows are padded to whole bytes, which is what the raster commands expect.
-MonoBitmap _threshold(Uint8List rgba, int width, int height) {
+MonoBitmap _threshold(
+  Uint8List rgba,
+  int width,
+  int height,
+  int threshold,
+) {
   final bytesPerRow = (width + 7) ~/ 8;
   final bits = Uint8List(bytesPerRow * height);
 
@@ -112,7 +151,7 @@ MonoBitmap _threshold(Uint8List rgba, int width, int height) {
       // Luminance, not a plain average: green carries most of the perceived
       // brightness, and antialiased text looks wrong without this.
       final luma = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
-      if (luma < 128) {
+      if (luma < threshold) {
         bits[y * bytesPerRow + (x >> 3)] |= 0x80 >> (x & 7);
       }
     }
@@ -150,6 +189,7 @@ double _sizeFor(TextScale scale, ReceiptMetrics m) => switch (scale) {
 
 ui.Paragraph _paragraph(
   String text, {
+  required ReceiptMetrics m,
   required double size,
   required bool bold,
   required double maxWidth,
@@ -159,7 +199,7 @@ ui.Paragraph _paragraph(
     textAlign: align,
     fontFamily: kFontFamily,
     fontSize: size,
-    fontWeight: bold ? ui.FontWeight.w700 : ui.FontWeight.w400,
+    fontWeight: m.weight(bold: bold),
     // Receipts are read in a hurry, often in poor light.
     height: 1.25,
   ))
@@ -167,7 +207,7 @@ ui.Paragraph _paragraph(
       color: const ui.Color(0xFF000000),
       fontFamily: kFontFamily,
       fontSize: size,
-      fontWeight: bold ? ui.FontWeight.w700 : ui.FontWeight.w400,
+      fontWeight: m.weight(bold: bold),
     ))
     ..addText(text);
 
@@ -185,6 +225,7 @@ class _TextItem implements _Item {
       Align.right => ui.TextAlign.right,
     };
     return _TextItem(_paragraph(
+      m: m,
       line.text,
       size: _sizeFor(line.scale, m),
       bold: line.bold,
@@ -212,6 +253,7 @@ class _TwoColumnItem implements _Item {
     // The right column gets what it needs; the left takes the rest and wraps.
     final rightWidth = m.contentWidth * 0.42;
     _right = _paragraph(
+      m: m,
       block.right,
       size: size,
       bold: block.bold,
@@ -219,6 +261,7 @@ class _TwoColumnItem implements _Item {
       align: ui.TextAlign.right,
     );
     _left = _paragraph(
+      m: m,
       block.left,
       size: size,
       bold: block.bold,
@@ -254,6 +297,7 @@ class _ItemRowItem implements _Item {
     final nameWidth = m.contentWidth - amountWidth - 6 * m.scale;
 
     _amount = _paragraph(
+      m: m,
       block.amount,
       size: m.normalSize,
       bold: false,
@@ -261,6 +305,7 @@ class _ItemRowItem implements _Item {
       align: ui.TextAlign.right,
     );
     _name = _paragraph(
+      m: m,
       '${block.qty}  ${block.name}',
       size: m.normalSize,
       bold: false,
@@ -274,6 +319,7 @@ class _ItemRowItem implements _Item {
     _sub = sub.isEmpty
         ? null
         : _paragraph(
+            m: m,
             sub.join('   '),
             size: m.smallSize,
             bold: false,
@@ -385,6 +431,7 @@ class _QrItem implements _Item {
         _caption = block.caption == null
             ? null
             : _paragraph(
+                m: m,
                 block.caption!,
                 size: m.smallSize,
                 bold: false,

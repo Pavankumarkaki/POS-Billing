@@ -363,17 +363,32 @@ ReceiptDoc buildReceipt({
       ));
   }
 
-  if (outlet.upiVpa != null && outlet.upiVpa!.isNotEmpty && !cancelled) {
+  // The QR asks for the part of the bill the cashier recorded as UPI, and
+  // nothing else. Payment is recorded before the receipt prints, so a code
+  // for the whole total would ask a customer who paid ₹500 cash and ₹300 by
+  // UPI to send ₹800, and on an all-cash bill would invite paying twice.
+  // That also leaves it off aggregator orders, which carry no UPI share: the
+  // customer paid Swiggy or Zomato already. Never on a cancelled bill.
+  final upiShare = payments
+      .where((p) => p.mode == PaymentMode.upi)
+      .fold(Paise.zero, (sum, p) => sum + p.amount);
+  if (outlet.upiVpa != null &&
+      outlet.upiVpa!.isNotEmpty &&
+      !cancelled &&
+      bill.orderType != OrderType.aggregator &&
+      upiShare.value > 0) {
     blocks
       ..add(const SpacerBlock())
       ..add(QrBlock(
         _upiUri(
           vpa: outlet.upiVpa!,
           name: outlet.name,
-          amount: bill.total,
+          amount: upiShare,
           note: invoiceNo.formatted,
         ),
-        caption: 'Scan to pay by UPI',
+        // The amount is said in words as well, so on a split bill the
+        // customer can see the code is for their UPI part, not the total.
+        caption: 'Scan to pay ${upiShare.rupees} by UPI',
       ));
   }
 
