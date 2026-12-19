@@ -93,6 +93,13 @@ Settings → Printer → **Print a test page**.
 | Ruler stops well short of the edge | Width set too narrow. Switch to 80 mm. |
 | No cut, paper just advances | Turn **Cut paper after each bill** off; this printer has no cutter. |
 | Nothing at all, app says "sent" | Out of paper, cover open, or a jam. The app cannot see any of these. |
+| "Stopped responding part way through" | The link broke mid-receipt. Run `adb logcat -s LekkaSpp` while printing and send me the line. Jobs are sent in 512-byte pieces 30 ms apart (`chunkSize`/`chunkDelay` in `bluetooth_printer.dart`); a printer slower than that may need a longer pause. |
+| Receipt prints, then the first line or two are missing on the next | Lengthen `lingerMs` in `SppPrintChannel.kt` (default 600 ms). |
+
+> **Why there is a pause between pieces:** small 58 mm printers (Caysn and
+> similar) have a little buffer and drop the Bluetooth link if a receipt
+> arrives faster than they print it. The phone sends at about 15 KB/s, which
+> is slower than they print, and opens a fresh connection for every job.
 
 > **Worth knowing:** "Test page sent" only means the printer accepted the
 > bytes. Out of paper, cover open and jammed all look identical to the app.

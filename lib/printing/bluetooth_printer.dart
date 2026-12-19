@@ -15,13 +15,20 @@
 ///   2. **Paired devices only.** The brief says list only paired printers.
 ///      Discovery would show every phone and earbud in the restaurant, and the
 ///      owner would have to know a MAC address to pick the right one.
-///   3. **Reconnect before each job.** SPP connections drop when the printer
-///      sleeps, and the library reports stale state. Checking and reconnecting
-///      costs a moment and avoids a failure that looks random.
+///   3. **A fresh, paced connection for each job.** SPP connections drop when
+///      the printer sleeps, and a quick liveness check can pass on a dead
+///      link. Small printers also drop the link if a receipt arrives faster
+///      than they print it. So every job connects, sends in small chunks with
+///      a pause between them, and disconnects. See [SppLink].
+///
+/// print_bluetooth_thermal is still used for permission, the on/off check and
+/// the paired list. It is not used to send jobs: see [MethodChannelSppLink].
 library;
 
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
@@ -35,24 +42,122 @@ class PairedPrinter {
   final String address;
 }
 
-class BluetoothPrinter implements Printer {
-  BluetoothPrinter({
-    this.connectTimeout = const Duration(seconds: 8),
-    this.writeTimeout = const Duration(seconds: 20),
+/// What one attempt to send a job over SPP came back with.
+class SppOutcome {
+  const SppOutcome({required this.ok, required this.stage, this.detail = ''});
+
+  final bool ok;
+
+  /// `connect` if the link never came up, `write` if it broke mid-job,
+  /// `done` on success.
+  final String stage;
+  final String detail;
+
+  static SppOutcome fromMap(Object? raw) {
+    final map = (raw as Map?) ?? const {};
+    return SppOutcome(
+      ok: map['ok'] == true,
+      stage: (map['stage'] as String?) ?? 'write',
+      detail: (map['detail'] as String?) ?? '',
+    );
+  }
+}
+
+/// Sends one complete job to a printer. Injected so tests need no hardware.
+abstract class SppLink {
+  Future<SppOutcome> send(
+    String address,
+    Uint8List bytes, {
+    required int chunkSize,
+    required Duration chunkDelay,
   });
 
-  /// Bluetooth pairing is slower than TCP; 8 seconds is about the limit of
-  /// what someone at a counter will wait before deciding it is broken.
+  /// Gives up on a job in flight. Safe to call when nothing is running.
+  Future<void> abort();
+}
+
+/// The app's own native sender (`SppPrintChannel.kt`).
+///
+/// Not print_bluetooth_thermal's writeBytes: that plugin puts a `\n` in front
+/// of every write, so a job cannot be paced across several writes through it,
+/// and sending a whole receipt in one burst overflows small printers. See the
+/// Kotlin file for the full story.
+class MethodChannelSppLink implements SppLink {
+  const MethodChannelSppLink();
+
+  static const _channel = MethodChannel('lekka/bt_spp');
+
+  @override
+  Future<SppOutcome> send(
+    String address,
+    Uint8List bytes, {
+    required int chunkSize,
+    required Duration chunkDelay,
+  }) async {
+    final raw = await _channel.invokeMethod<Object?>('print', {
+      'address': address,
+      'bytes': bytes,
+      'chunkSize': chunkSize,
+      'chunkDelayMs': chunkDelay.inMilliseconds,
+    });
+    return SppOutcome.fromMap(raw);
+  }
+
+  @override
+  Future<void> abort() async {
+    try {
+      await _channel.invokeMethod<Object?>('abort');
+    } on Object {
+      // Nothing to abort, or the channel is gone: either way it has stopped.
+    }
+  }
+}
+
+class BluetoothPrinter implements Printer {
+  BluetoothPrinter({
+    this.link = const MethodChannelSppLink(),
+    this.connectTimeout = const Duration(seconds: 30),
+    this.chunkSize = 512,
+    this.chunkDelay = const Duration(milliseconds: 30),
+    Future<bool> Function()? hasPermission,
+    Future<bool> Function()? bluetoothOn,
+  })  : _hasPermission = hasPermission ?? ensurePermission,
+        _bluetoothOn = bluetoothOn ?? isBluetoothOn;
+
+  final SppLink link;
+  final Future<bool> Function() _hasPermission;
+  final Future<bool> Function() _bluetoothOn;
+
+  /// Time allowed to open the connection, on top of the time the data takes.
+  /// Each job opens a fresh connection, and SPP can take several seconds,
+  /// including one retry with the insecure socket some printers need; each
+  /// attempt can take about 12 seconds to fail.
   final Duration connectTimeout;
-  final Duration writeTimeout;
+
+  /// Bytes per write, and the pause between writes.
+  ///
+  /// 512 bytes every 30 ms is about 15 KB/s, below what a 58 mm head prints
+  /// (roughly 20-30 KB/s of raster), so the printer's buffer never fills.
+  /// Sending faster is what made small printers drop the link mid-receipt.
+  final int chunkSize;
+  final Duration chunkDelay;
 
   @override
   PrinterKind get kind => PrinterKind.bluetooth;
 
-  bool _connected = false;
-
+  /// Always false: each job opens and closes its own connection.
   @override
-  bool get isConnected => _connected;
+  bool get isConnected => false;
+
+  /// How long a job of [length] bytes is allowed to take, end to end.
+  ///
+  /// Assumes each write itself can take as long as the pause, then doubles it
+  /// for slow phones, plus the connect allowance and a fixed margin.
+  Duration timeoutFor(int length) {
+    final chunks = (length / chunkSize).ceil();
+    final sending = chunkDelay * (chunks * 4);
+    return connectTimeout + sending + const Duration(seconds: 10);
+  }
 
   /// Asks for BLUETOOTH_CONNECT if it has not been granted.
   ///
@@ -103,58 +208,51 @@ class BluetoothPrinter implements Printer {
     }
 
     try {
-      if (!await ensurePermission()) {
+      if (!await _hasPermission()) {
         return const PrintResult.failure(
           'This app needs Bluetooth permission to print. '
           'Allow it in Settings.',
         );
       }
 
-      if (!await isBluetoothOn()) {
-        _connected = false;
+      if (!await _bluetoothOn()) {
         return const PrintResult.failure(
           'Bluetooth is switched off. Turn it on and try again.',
         );
       }
 
-      final ready = await _ensureConnected(config.address.trim());
-      if (!ready) {
-        _connected = false;
+      final bytes = EscPos.job(bitmap, config);
+      final outcome = await link
+          .send(
+            config.address.trim(),
+            bytes,
+            chunkSize: chunkSize,
+            chunkDelay: chunkDelay,
+          )
+          .timeout(timeoutFor(bytes.length));
+
+      if (outcome.ok) return const PrintResult.success();
+
+      if (outcome.stage == 'connect') {
         return PrintResult.failure(
           'Could not connect to the printer. Check it is switched on and '
           'in range.',
-          detail: 'connect to ${config.address} failed or timed out',
+          detail: 'connect to ${config.address}: ${outcome.detail}',
         );
       }
 
-      final bytes = EscPos.job(bitmap, config);
-      final wrote = await PrintBluetoothThermal.writeBytes(bytes)
-          .timeout(writeTimeout);
-
-      if (!wrote) {
-        // The connection looked fine but the write was rejected, which usually
-        // means it dropped between the check and the write. Drop our side so
-        // the next attempt reconnects from scratch rather than retrying on a
-        // dead link.
-        _connected = false;
-        await _safeDisconnect();
-        return const PrintResult.failure(
-          'The printer stopped responding part way through. Try again.',
-        );
-      }
-
-      _connected = true;
-      return const PrintResult.success();
+      return PrintResult.failure(
+        'The printer stopped responding part way through. Try again.',
+        detail: outcome.detail,
+      );
     } on TimeoutException catch (e) {
-      _connected = false;
-      await _safeDisconnect();
+      await link.abort();
       return PrintResult.failure(
         'The printer did not finish the receipt. Check for a paper jam.',
         detail: '$e',
       );
     } on Object catch (e) {
-      _connected = false;
-      await _safeDisconnect();
+      await link.abort();
       return PrintResult.failure(
         'Could not print over Bluetooth.',
         detail: '$e',
@@ -162,39 +260,8 @@ class BluetoothPrinter implements Printer {
     }
   }
 
-  /// Connects if not already connected to [address].
-  ///
-  /// The library's own connection status is advisory, so this trusts it only
-  /// as a fast path: if it says connected, try the write and let a failure
-  /// force a reconnect on the next attempt.
-  Future<bool> _ensureConnected(String address) async {
-    try {
-      if (await PrintBluetoothThermal.connectionStatus) return true;
-    } on Object {
-      // Treat an error here as "not connected" and go on to connect.
-    }
-
-    try {
-      return await PrintBluetoothThermal.connect(macPrinterAddress: address)
-          .timeout(connectTimeout);
-    } on TimeoutException {
-      return false;
-    } on Object {
-      return false;
-    }
-  }
-
-  Future<void> _safeDisconnect() async {
-    try {
-      await PrintBluetoothThermal.disconnect;
-    } on Object {
-      // Already gone, which is the state we wanted.
-    }
-  }
-
   @override
   Future<void> disconnect() async {
-    _connected = false;
-    await _safeDisconnect();
+    await link.abort();
   }
 }
