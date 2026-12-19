@@ -31,7 +31,7 @@ part 'db.g.dart';
 /// Bumped for every schema change, with a migration step to match. Migration
 /// tests walk every version from 1 to here, so this number and the `onUpgrade`
 /// below cannot drift apart unnoticed.
-const int kSchemaVersion = 3;
+const int kSchemaVersion = 4;
 
 /// The file the database lives in, inside the app's own documents directory.
 const String kDatabaseFileName = 'pos.sqlite';
@@ -98,6 +98,7 @@ class PosDatabase extends _$PosDatabase {
                     bills.outletFssaiNo,
                     bills.outletGstin,
                     bills.outletSacCode,
+                    bills.tokenNo,
                   ],
                 ));
               case 2:
@@ -130,6 +131,15 @@ class PosDatabase extends _$PosDatabase {
                   if (!existing.contains(column.name)) {
                     await m.addColumn(bills, column);
                   }
+                }
+              case 3:
+                // The daily token number. Nullable and not backfilled: old
+                // bills printed no token, and a reprint should not invent
+                // one. Checked first for the same reason as case 2: a
+                // database coming from v1 already has it.
+                final existing = await _columnsOf('bill');
+                if (!existing.contains(bills.tokenNo.name)) {
+                  await m.addColumn(bills, bills.tokenNo);
                 }
               default:
                 // A schemaVersion raised without a matching step fails loudly

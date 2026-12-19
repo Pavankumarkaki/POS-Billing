@@ -70,6 +70,7 @@ void main() {
     bool cancelled = false,
     bool mixedRates = false,
     bool longName = false,
+    bool busy = false,
     String? upi,
   }) {
     final itemName = longName
@@ -103,6 +104,24 @@ void main() {
           qty: 1,
           taxClass: TaxClass.gst18,
         ),
+      // A long table, like a family's lunch: two-line names and
+      // four-figure amounts, to check the columns hold on 58 mm.
+      if (busy)
+        for (final (name, te, rupees, qty) in const [
+          ('Ghee Podi Masala Dosa', 'నెయ్యి పొడి మసాలా దోశ', 230, 3),
+          ('Kalmi Vada Dahi Chaat', null, 221, 3),
+          ('Filter Coffee', 'ఫిల్టర్ కాఫీ', 45, 12),
+          ('Mutton Biryani Family Pack', null, 1250, 2),
+          ('Idli', 'ఇడ్లీ', 40, 4),
+        ])
+          CartLine(
+            itemId: name,
+            nameSnapshot: name,
+            nameTeSnapshot: te,
+            unitPrice: Paise.fromRupees(rupees),
+            qty: qty,
+            taxClass: TaxClass.gst5,
+          ),
     ];
 
     final bill = computeBill(
@@ -157,6 +176,7 @@ void main() {
       duplicate: duplicate,
       cancelled: cancelled,
       cancelReason: cancelled ? 'Wrong item entered' : null,
+      tokenNo: 17,
     );
   }
 
@@ -211,11 +231,20 @@ void main() {
       width: 384,
     );
 
+    // The second bill's layout on the 2-inch printer: many rows, long names,
+    // big figures, and the shop's default thank-you.
+    await write(
+      tester,
+      '12-58mm-busy-table',
+      doc(mode: TaxMode.regular5, busy: true),
+      width: 384,
+    );
+
     final pngs = out
         .listSync()
         .whereType<File>()
         .where((f) => f.path.endsWith('.png'))
         .toList();
-    expect(pngs, hasLength(11));
+    expect(pngs, hasLength(12));
   });
 }

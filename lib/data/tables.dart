@@ -252,6 +252,15 @@ class Bills extends Table {
   TextColumn get outletGstin => text().nullable()();
   TextColumn get outletSacCode => text().nullable()();
 
+  /// The token number printed large on the receipt, so orders can be called
+  /// out in turn. Counts from 1 each business day, so it restarts at the
+  /// outlet's day cutoff rather than at midnight, and a reprint shows the
+  /// same token as the original.
+  ///
+  /// Added in schema v4. Null for bills written before then, which print no
+  /// token.
+  IntColumn get tokenNo => integer().nullable()();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 

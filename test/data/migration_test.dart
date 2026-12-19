@@ -62,7 +62,8 @@ Future<PosDatabase> openV1() async {
   return db;
 }
 
-/// Builds a v2 database: the current schema minus the v3 snapshot columns.
+/// Builds a v2 database: the current schema minus the v3 snapshot columns
+/// and the v4 token.
 Future<PosDatabase> openV2() async {
   final db = PosDatabase(NativeDatabase.memory());
   await db.customStatement('SELECT 1');
@@ -74,10 +75,20 @@ Future<PosDatabase> openV2() async {
     'outlet_fssai_no',
     'outlet_gstin',
     'outlet_sac_code',
+    'token_no',
   ]) {
     await db.customStatement('ALTER TABLE bill DROP COLUMN $column');
   }
   await db.customStatement('PRAGMA user_version = 2');
+  return db;
+}
+
+/// Builds a v3 database: the current schema minus the v4 token.
+Future<PosDatabase> openV3() async {
+  final db = PosDatabase(NativeDatabase.memory());
+  await db.customStatement('SELECT 1');
+  await db.customStatement('ALTER TABLE bill DROP COLUMN token_no');
+  await db.customStatement('PRAGMA user_version = 3');
   return db;
 }
 
@@ -254,13 +265,40 @@ void main() {
     });
   });
 
+  group('the v3 to v4 migration', () {
+    test('adds the token and keeps every bill, with no token invented',
+        () async {
+      final db = await openV3();
+      addTearDown(db.close);
+      await _seed(db);
+      await _insertBill(db, fy: 2026, seq: 1, no: 'A/2627/000001');
+
+      await _migrateFrom(db, 3);
+
+      final bill = await db.select(db.bills).getSingle();
+      expect(bill.invoiceNo, 'A/2627/000001');
+      expect(bill.tokenNo, isNull,
+          reason: 'an old bill printed no token, so a reprint shows none');
+    });
+
+    test('a database from v1 gets the token too', () async {
+      final db = await openV1();
+      addTearDown(db.close);
+      await _seed(db);
+      await _migrate(db);
+
+      final columns = await db.customSelect("PRAGMA table_info('bill')").get();
+      expect(columns.map((c) => c.read<String>('name')), contains('token_no'));
+    });
+  });
+
   group('schema version', () {
     test('a fresh database is at the current version', () async {
       final db = PosDatabase.memory();
       addTearDown(db.close);
       final row = await db.customSelect('PRAGMA user_version').getSingle();
       expect(row.read<int>('user_version'), kSchemaVersion);
-      expect(kSchemaVersion, 3);
+      expect(kSchemaVersion, 4);
     });
 
     test('every version from 1 to the current one has a step', () async {

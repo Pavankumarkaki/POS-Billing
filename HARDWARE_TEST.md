@@ -155,6 +155,26 @@ The code asks only for the part recorded as UPI, so a cash bill gets none.
       has already paid the aggregator.
 - [ ] Clear the UPI ID in Settings and save. The next bill has no QR code.
 
+### 3b. The item table, the token and the thank-you
+
+The 58 mm receipt was redrawn after a paper print was too small to read:
+body text is now 24 dots tall, the size of the printer's own font, and the
+items are a table of Item, Qty, Price and Amount.
+
+- [ ] On 58 mm paper, the item names, figures and totals read comfortably at
+      arm's length. Every column of figures lines up down the receipt.
+- [ ] A long item name wraps inside the Item column, with its figures on its
+      first line, and the Telugu name sits under it.
+- [ ] **TOKEN 1** is printed large under the shop details on the first bill of
+      the day, and the "Bill saved" screen shows the same token. The next bill
+      is token 2.
+- [ ] A reprint shows the bill's original token, not a new one.
+- [ ] The next morning, after the day cutoff (04:00 unless changed), the first
+      bill is token 1 again. A bill rung up after midnight but before the
+      cutoff carries on the night before's count.
+- [ ] The receipt ends with the thank-you between two rules: the footer from
+      Settings if one is set, otherwise "Thank you, visit again!".
+
 ---
 
 ## 4. Reconnecting after the printer sleeps

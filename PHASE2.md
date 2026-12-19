@@ -117,6 +117,23 @@ re-entry the brief requires before cancelling a bill, because it is the one
 action here that hands over the ability to sign in as another person. Not run
 on hardware yet: the checklist item is in HARDWARE_TEST.md.
 
+### Receipt layout and token number. **DONE 2026-12-19**
+
+Asked for after the first 58 mm bills on paper. Text on 58 mm is no longer
+scaled down with the paper: body text is 24 dots, the printer's own font
+size. Items print as a table (Item, Qty, Price, Amount) with the figure
+columns sized to the widest value on the bill and the name wrapping in what
+is left, then the total quantity. The receipt ends with a thank-you between
+rules, defaulting to "Thank you, visit again!" when Settings has no footer.
+
+Each bill gets a token number, printed large under the shop details and
+shown on the "Bill saved" screen, so orders can be called out in turn. It
+counts from 1 each business day, so it restarts at the day cutoff rather
+than at midnight. It is stored on the bill (schema v4), so a reprint shows
+the original token. Bills from before this print none. Counted per device:
+two tills ringing up at once would each start at 1. Not run on paper yet:
+see HARDWARE_TEST.md §3b.
+
 ### A3. Credit sales have no ledger
 
 `PaymentMode.credit` is recorded so the bill total reconciles, and

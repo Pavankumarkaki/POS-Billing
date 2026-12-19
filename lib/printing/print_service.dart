@@ -264,6 +264,7 @@ class PrintService {
       duplicate: duplicate,
       cancelled: bill.status == BillStatus.cancelled,
       cancelReason: bill.cancelReason,
+      tokenNo: bill.tokenNo,
     );
   }
 }

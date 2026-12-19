@@ -108,6 +108,23 @@ void main() {
             b.name,
       ];
 
+  group('the token number', () {
+    test('the receipt prints the token the sale was given', () async {
+      await sell();
+      final second = await sell();
+      final doc = await printing.buildDocFor(second.id);
+      expect(textOf(doc!), contains('TOKEN 2'));
+    });
+
+    test('a reprint shows the same token, not a new one', () async {
+      final first = await sell();
+      await sell();
+      final doc = await printing.buildDocFor(first.id, duplicate: true);
+      expect(textOf(doc!), contains('TOKEN 1'));
+      expect(textOf(doc), isNot(contains('TOKEN 3')));
+    });
+  });
+
   group('a reprint reproduces the document that was issued', () {
     test('it keeps the GSTIN after the outlet goes unregistered', () async {
       // The case that makes this more than tidiness. The bill is a tax

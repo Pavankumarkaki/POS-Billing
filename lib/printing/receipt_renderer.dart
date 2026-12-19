@@ -27,8 +27,9 @@ import 'qr.dart';
 /// Pixel metrics for an 80 mm head at 203 dpi (576 dots).
 ///
 /// Layout scales off [width], so a 58 mm printer at 384 dots gets a narrower
-/// receipt rather than a clipped one. Text does not scale all the way down
-/// with it, and on a narrow head it is drawn heavier and inked more readily.
+/// receipt rather than a clipped one. Text does not scale down with it: on a
+/// narrow head it keeps sizes of its own, and is drawn heavier and inked more
+/// readily.
 ///
 /// That is learned from a real 58 mm receipt. Scaled straight down, small
 /// text came out about 12 dots tall at a regular weight, so its strokes were
@@ -36,6 +37,10 @@ import 'qr.dart';
 /// Each half was lighter than the cut-off and neither was burned: every 1
 /// printed as an apostrophe, `l` and `I` vanished, and a GSTIN or a date was
 /// no longer readable. 80 mm output is unchanged.
+///
+/// The sizes were then raised again after a 58 mm receipt on paper was still
+/// too small to read comfortably: body text was about 18 dots tall where the
+/// printer's own font is 24. It is 24 now, the same as a printer-font bill.
 class ReceiptMetrics {
   const ReceiptMetrics({required this.width});
 
@@ -46,17 +51,22 @@ class ReceiptMetrics {
   /// Narrower than the 80 mm head this layout was drawn for.
   bool get narrow => width < 576;
 
-  /// What text sizes scale by: [scale], but never below 0.8, so 58 mm text
-  /// is 80% of the 80 mm size rather than 67%. Long lines wrap a little
-  /// sooner, which every text block already handles.
-  double get textScale => narrow && scale < 0.8 ? 0.8 : scale;
-
   double get margin => 12 * scale;
   double get contentWidth => width - margin * 2;
 
-  double get normalSize => 22 * textScale;
-  double get smallSize => 18 * textScale;
-  double get largeSize => 30 * textScale;
+  /// Text sizes in dots. On a narrow head these do not shrink with the paper:
+  /// 24 dots is the height of the printer's own font, which is what a
+  /// customer's eye is used to on a 58 mm bill. Long lines wrap sooner,
+  /// which every text block already handles.
+  double get normalSize => narrow ? 24 : 22 * scale;
+  double get smallSize => narrow ? 21 : 18 * scale;
+  double get largeSize => narrow ? 32 : 30 * scale;
+
+  /// The token number: readable from across a counter.
+  double get tokenSize => narrow ? 56 : 72 * scale;
+
+  /// Between the columns of the item table.
+  double get columnGap => narrow ? 12 : 12 * scale;
 
   /// Regular text on a narrow head is drawn semi-bold, so a stroke is
   /// wide enough to cover a whole dot. Bold stays bold.
@@ -72,7 +82,10 @@ class ReceiptMetrics {
 
   double get lineGap => 4 * scale;
   double get dividerThickness => 1.5 * scale;
-  double get qrSize => 200 * scale;
+  /// The UPI code. Not scaled down on a narrow head: at two thirds of the
+  /// size each module is about 4 dots, which a phone in a dim shop can
+  /// struggle to lock on to. 200 dots is 25 mm, and fits 58 mm paper.
+  double get qrSize => narrow ? 200 : 200 * scale;
 }
 
 /// Renders [doc] to a 1-bit bitmap [width] dots across.
@@ -91,8 +104,15 @@ Future<MonoBitmap> renderReceipt(
   final laid = <_Laid>[];
   var y = metrics.margin;
 
+  // The item table's number columns are as wide as their widest value on
+  // this receipt, so they are measured across every row before any is laid.
+  final columns = _ItemColumns.measure(
+    doc.blocks.whereType<ItemRowBlock>(),
+    metrics,
+  );
+
   for (final block in doc.blocks) {
-    final item = _layout(block, metrics);
+    final item = _layout(block, metrics, columns);
     laid.add(_Laid(item, y));
     y += item.height + metrics.lineGap;
   }
@@ -171,10 +191,12 @@ abstract class _Item {
   void paint(ui.Canvas canvas, double y, ReceiptMetrics m);
 }
 
-_Item _layout(ReceiptBlock block, ReceiptMetrics m) => switch (block) {
+_Item _layout(ReceiptBlock block, ReceiptMetrics m, _ItemColumns columns) =>
+    switch (block) {
       TextLine() => _TextItem.single(block, m),
       TwoColumn() => _TwoColumnItem(block, m),
-      ItemRowBlock() => _ItemRowItem(block, m),
+      ItemHeaderBlock() => _ItemHeaderItem(columns, m),
+      ItemRowBlock() => _ItemRowItem(block, columns, m),
       DividerBlock() => _DividerItem(m),
       SpacerBlock(:final lines) => _SpacerItem(lines * m.normalSize * 0.5),
       QrBlock() => _QrItem(block, m),
@@ -185,6 +207,7 @@ double _sizeFor(TextScale scale, ReceiptMetrics m) => switch (scale) {
       TextScale.small => m.smallSize,
       TextScale.normal => m.normalSize,
       TextScale.large => m.largeSize,
+      TextScale.token => m.tokenSize,
     };
 
 ui.Paragraph _paragraph(
@@ -289,70 +312,191 @@ class _TwoColumnItem implements _Item {
   }
 }
 
-/// `2  Chicken Dum Biryani            480.00`
-/// with the Telugu name and unit price underneath.
-class _ItemRowItem implements _Item {
-  _ItemRowItem(ItemRowBlock block, ReceiptMetrics m) {
-    final amountWidth = m.contentWidth * 0.3;
-    final nameWidth = m.contentWidth - amountWidth - 6 * m.scale;
+/// The widths of the item table's columns, shared by its heading and every
+/// row so the figures line up.
+///
+/// Quantity, price and amount are each as wide as the widest value in that
+/// column on this receipt, or its heading if that is wider. The item name
+/// takes what is left and wraps within it, the way a printed bill does.
+class _ItemColumns {
+  _ItemColumns._({
+    required this.qty,
+    required this.price,
+    required this.amount,
+    required this.gap,
+    required this.name,
+  });
 
-    _amount = _paragraph(
-      m: m,
-      block.amount,
-      size: m.normalSize,
-      bold: false,
-      maxWidth: amountWidth,
-      align: ui.TextAlign.right,
+  factory _ItemColumns.measure(
+    Iterable<ItemRowBlock> rows,
+    ReceiptMetrics m,
+  ) {
+    double widest(String heading, Iterable<String> values) {
+      var w = _measure(heading, m, bold: true);
+      for (final v in values) {
+        final vw = _measure(v, m, bold: false);
+        if (vw > w) w = vw;
+      }
+      return w.ceilToDouble();
+    }
+
+    final qty = widest(_qtyHeading, rows.map((r) => '${r.qty}'));
+    final price = widest(_priceHeading, rows.map((r) => r.unitPrice));
+    final amount = widest(_amountHeading, rows.map((r) => r.amount));
+    final gap = m.columnGap;
+    return _ItemColumns._(
+      qty: qty,
+      price: price,
+      amount: amount,
+      gap: gap,
+      name: m.contentWidth - qty - price - amount - gap * 3,
     );
+  }
+
+  static const _qtyHeading = 'Qty';
+  static const _priceHeading = 'Price';
+  static const _amountHeading = 'Amount';
+
+  final double name;
+  final double qty;
+  final double price;
+  final double amount;
+  final double gap;
+
+  double qtyLeft(ReceiptMetrics m) => m.margin + name + gap;
+  double priceLeft(ReceiptMetrics m) => qtyLeft(m) + qty + gap;
+  double amountLeft(ReceiptMetrics m) => priceLeft(m) + price + gap;
+}
+
+/// How wide [text] is at the item table's size, on one line.
+double _measure(String text, ReceiptMetrics m, {required bool bold}) =>
+    _paragraph(
+      text,
+      m: m,
+      size: m.normalSize,
+      bold: bold,
+      maxWidth: double.infinity,
+    ).maxIntrinsicWidth;
+
+/// One row of the table: a name and three right-aligned figures.
+///
+/// Shared by the heading and the item rows, which differ only in weight and
+/// in what is under the name.
+class _TableRow {
+  _TableRow({
+    required String name,
+    required String qty,
+    required String price,
+    required String amount,
+    required bool bold,
+    required _ItemColumns columns,
+    required ReceiptMetrics m,
+    String? under,
+  }) : _columns = columns {
+    ui.Paragraph figure(String text, double width) => _paragraph(
+          text,
+          m: m,
+          size: m.normalSize,
+          bold: bold,
+          maxWidth: width,
+          align: ui.TextAlign.right,
+        );
+
     _name = _paragraph(
+      name,
       m: m,
-      '${block.qty}  ${block.name}',
       size: m.normalSize,
-      bold: false,
-      maxWidth: nameWidth,
+      bold: bold,
+      maxWidth: columns.name,
     );
-
-    final sub = <String>[
-      if (block.nameTe != null && block.nameTe!.isNotEmpty) block.nameTe!,
-      if (block.unitPrice != null) '@ ${block.unitPrice}',
-    ];
-    _sub = sub.isEmpty
+    _under = under == null
         ? null
         : _paragraph(
+            under,
             m: m,
-            sub.join('   '),
             size: m.smallSize,
             bold: false,
-            maxWidth: nameWidth,
+            maxWidth: columns.name,
           );
+    _qty = figure(qty, columns.qty);
+    _price = figure(price, columns.price);
+    _amount = figure(amount, columns.amount);
   }
 
+  final _ItemColumns _columns;
   late final ui.Paragraph _name;
+  late final ui.Paragraph? _under;
+  late final ui.Paragraph _qty;
+  late final ui.Paragraph _price;
   late final ui.Paragraph _amount;
-  late final ui.Paragraph? _sub;
 
-  @override
   double get height {
-    final top = _name.height > _amount.height ? _name.height : _amount.height;
-    return top + (_sub?.height ?? 0);
+    final left = _name.height + (_under?.height ?? 0);
+    return left > _amount.height ? left : _amount.height;
   }
 
-  @override
   void paint(ui.Canvas canvas, double y, ReceiptMetrics m) {
+    final c = _columns;
     canvas
       ..drawParagraph(_name, ui.Offset(m.margin, y))
-      ..drawParagraph(
-        _amount,
-        ui.Offset(m.width - m.margin - _amount.width, y),
-      );
-    if (_sub != null) {
-      // Indented under the name, past the quantity column.
-      canvas.drawParagraph(
-        _sub,
-        ui.Offset(m.margin + 20 * m.scale, y + _name.height),
-      );
+      ..drawParagraph(_qty, ui.Offset(c.qtyLeft(m), y))
+      ..drawParagraph(_price, ui.Offset(c.priceLeft(m), y))
+      ..drawParagraph(_amount, ui.Offset(c.amountLeft(m), y));
+    if (_under != null) {
+      canvas.drawParagraph(_under, ui.Offset(m.margin, y + _name.height));
     }
   }
+}
+
+/// `Item            Qty   Price   Amount`
+class _ItemHeaderItem implements _Item {
+  _ItemHeaderItem(_ItemColumns columns, ReceiptMetrics m)
+      : _row = _TableRow(
+          name: 'Item',
+          qty: _ItemColumns._qtyHeading,
+          price: _ItemColumns._priceHeading,
+          amount: _ItemColumns._amountHeading,
+          bold: true,
+          columns: columns,
+          m: m,
+        );
+
+  final _TableRow _row;
+
+  @override
+  double get height => _row.height;
+
+  @override
+  void paint(ui.Canvas canvas, double y, ReceiptMetrics m) =>
+      _row.paint(canvas, y, m);
+}
+
+/// `Chicken Dum        2  240.00   480.00`
+/// `Biryani`
+/// `చికెన్ దమ్ బిర్యానీ`
+class _ItemRowItem implements _Item {
+  _ItemRowItem(ItemRowBlock block, _ItemColumns columns, ReceiptMetrics m)
+      : _row = _TableRow(
+          name: block.name,
+          under: block.nameTe == null || block.nameTe!.isEmpty
+              ? null
+              : block.nameTe,
+          qty: '${block.qty}',
+          price: block.unitPrice,
+          amount: block.amount,
+          bold: false,
+          columns: columns,
+          m: m,
+        );
+
+  final _TableRow _row;
+
+  @override
+  double get height => _row.height;
+
+  @override
+  void paint(ui.Canvas canvas, double y, ReceiptMetrics m) =>
+      _row.paint(canvas, y, m);
 }
 
 class _DividerItem implements _Item {

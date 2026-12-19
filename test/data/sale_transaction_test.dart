@@ -359,6 +359,58 @@ void main() {
     });
   });
 
+  group('the token number', () {
+    test('counts from 1 in the order bills are rung up', () async {
+      final first = await sell(at: DateTime(2026, 6, 1, 12, 0));
+      final second = await sell(at: DateTime(2026, 6, 1, 12, 5));
+      final third = await sell(at: DateTime(2026, 6, 1, 12, 9));
+      expect([first.tokenNo, second.tokenNo, third.tokenNo], [1, 2, 3]);
+    });
+
+    test('is stored on the bill, so a reprint shows the same one', () async {
+      await sell(at: DateTime(2026, 6, 1, 12, 0));
+      final saved = await sell(at: DateTime(2026, 6, 1, 12, 5));
+      final row = await (f.db.select(f.db.bills)
+            ..where((b) => b.id.equals(saved.id)))
+          .getSingle();
+      expect(row.tokenNo, 2);
+    });
+
+    test('restarts at 1 when the business day changes', () async {
+      await sell(at: DateTime(2026, 6, 1, 21, 0));
+      await sell(at: DateTime(2026, 6, 1, 22, 0));
+      final next = await sell(at: DateTime(2026, 6, 2, 11, 0));
+      expect(next.tokenNo, 1);
+    });
+
+    test('a bill after midnight but before the cutoff keeps counting',
+        () async {
+      // The 04:00 default cutoff: 1 AM is still the night before, and the
+      // queue it belongs to is still being served.
+      await sell(at: DateTime(2026, 6, 1, 23, 30));
+      final late = await sell(at: DateTime(2026, 6, 2, 1, 0));
+      expect(late.tokenNo, 2);
+    });
+
+    test('a failed save does not use up a token', () async {
+      await expectLater(
+        sell(failAt: (s) {
+          if (s == SaleStage.afterOutboxInsert) throw StateError('boom');
+        }),
+        throwsStateError,
+      );
+      final saved = await sell();
+      expect(saved.tokenNo, 1);
+    });
+
+    test('is in the queued payload, for the cloud copy', () async {
+      await sell();
+      final row = await f.db.select(f.db.outbox).getSingle();
+      final payload = jsonDecode(row.payload) as Map<String, Object?>;
+      expect((payload['bill']! as Map)['token_no'], 1);
+    });
+  });
+
   group('the financial year rolls over on the business date', () {
     test('a 1 AM bill on 1 April stays in the old year', () async {
       final f2 = await Fixture.create(nextSeq: 500, fyStart: 2026);
