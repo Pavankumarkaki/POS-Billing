@@ -12,6 +12,11 @@
 /// The `.bin` matters more than it looks. When a real printer misbehaves, the
 /// question is always whether the app sent the wrong bytes or the printer
 /// mishandled the right ones, and this answers it.
+///
+/// Both land in [FakePrinter.directory], which is private to the app. When a
+/// [ReceiptGallery] is given (always, in the app) the `.png` is also copied
+/// to Pictures/Lekka, where Gallery and file managers can see it. The `.bin`
+/// stays private: it means nothing to an owner.
 library;
 
 import 'dart:io';
@@ -20,13 +25,21 @@ import 'dart:typed_data';
 import 'esc_pos.dart';
 import 'png.dart';
 import 'printer.dart';
+import 'receipt_gallery.dart';
 
 class FakePrinter implements Printer {
-  FakePrinter({required this.directory, this.failNext = false});
+  FakePrinter({
+    required this.directory,
+    this.gallery,
+    this.failNext = false,
+  });
 
   /// Where the files go. The app points this at its documents directory;
   /// tests point it at a temporary one.
   final Directory directory;
+
+  /// Where the owner sees the image. Null in tests, which have no phone.
+  final ReceiptGallery? gallery;
 
   /// Makes the next job fail, so the failure path can be exercised without
   /// unplugging anything. The brief requires a printer failure never to lose a
@@ -67,8 +80,9 @@ class FakePrinter implements Printer {
       // Slashes in an invoice number are not valid in a file name.
       final safe = (jobName ?? 'receipt').replaceAll(RegExp(r'[^\w.-]'), '_');
 
+      final pngBytes = encodeMonoPng(bitmap);
       final png = File('${directory.path}/receipt-$safe.png');
-      await png.writeAsBytes(encodeMonoPng(bitmap), flush: true);
+      await png.writeAsBytes(pngBytes, flush: true);
 
       final bin = File('${directory.path}/receipt-$safe.bin');
       await bin.writeAsBytes(
@@ -76,8 +90,31 @@ class FakePrinter implements Printer {
         flush: true,
       );
 
-      _connected = true;
       written.add(png.path);
+
+      final shared = gallery;
+      if (shared != null) {
+        final saved = await shared.savePng(
+          'receipt-$safe.png',
+          pngBytes,
+        );
+        if (!saved.ok) {
+          // Reported as a failure: a receipt the owner cannot find is the
+          // exact problem this copy exists to fix, and the bill itself is
+          // already saved either way.
+          return PrintResult.failure(
+            saved.error == 'permission'
+                ? 'Allow storage access so receipts can be saved to '
+                    'Pictures, then try again.'
+                : 'Could not save the receipt to Pictures.',
+            detail: saved.error,
+          );
+        }
+        _connected = true;
+        return PrintResult.success(artefactPath: saved.location);
+      }
+
+      _connected = true;
       return PrintResult.success(artefactPath: png.path);
     } on Object catch (e) {
       return PrintResult.failure(

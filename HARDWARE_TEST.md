@@ -416,6 +416,7 @@ For anything in section 10:
    setting is Unrestricted.
 
 The app also writes every print to the audit log, and in **Save to a file**
-mode it writes both a `.png` of what it tried to print and a `.bin` of the
-exact bytes it sent. If a printer behaves strangely, switching to file mode and
+mode it writes both a `.png` of what it tried to print (in Gallery, under
+Pictures/Lekka) and a `.bin` of the exact bytes it sent (private to the app;
+see the README for how to pull it). If a printer behaves strangely, switching to file mode and
 sending me those two files tells me whether the app or the printer is at fault.

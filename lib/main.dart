@@ -32,6 +32,7 @@ import 'data/backup_worker.dart';
 import 'data/db.dart';
 import 'firebase_options.dart';
 import 'data/settings_repository.dart';
+import 'printing/receipt_gallery.dart';
 import 'providers.dart';
 
 Future<void> main() async {
@@ -42,13 +43,16 @@ Future<void> main() async {
   // Before the database is opened by anything at all. See the note above.
   final restore = adoptStagedRestore(docs);
 
-  // The fake printer writes receipts here. Inside the app's documents
-  // directory so they are easy to find and go away with the app.
+  // The fake printer writes receipts here first, privately. The images are
+  // then copied to Pictures/Lekka by the gallery below, because the app's
+  // own folder is invisible to Gallery and most file managers.
   final receipts = Directory('${docs.path}/receipts');
 
   final container = ProviderContainer(
     overrides: [
       receiptDirectoryProvider.overrideWithValue(receipts),
+      receiptGalleryProvider
+          .overrideWithValue(const MethodChannelReceiptGallery()),
     ],
   );
 

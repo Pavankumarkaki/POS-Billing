@@ -34,6 +34,7 @@ import 'printing/fake_printer.dart';
 import 'printing/lan_printer.dart';
 import 'printing/print_service.dart';
 import 'printing/printer.dart';
+import 'printing/receipt_gallery.dart';
 
 /// The database. One per app run.
 ///
@@ -147,11 +148,17 @@ final categoryItemsProvider =
 
 /// Where the fake printer writes its receipts.
 ///
-/// Overridden in tests with a temp directory. In the app it is the documents
-/// directory, so the owner can find the files through a file manager.
+/// Overridden in tests with a temp directory. In the app it is a folder in the
+/// app's private documents directory; the images the owner looks at are the
+/// copies [receiptGalleryProvider] puts in Pictures/Lekka.
 final receiptDirectoryProvider = Provider<Directory>((ref) {
   throw UnimplementedError('receiptDirectoryProvider must be overridden');
 });
+
+/// Where saved receipt images are copied so the owner can see them
+/// (Pictures/Lekka). Null by default so tests never touch a platform channel;
+/// main.dart overrides it with the real one.
+final receiptGalleryProvider = Provider<ReceiptGallery?>((ref) => null);
 
 /// The printer settings stored on the device row.
 final printerConfigProvider = FutureProvider<PrinterConfig>((ref) async {
@@ -177,7 +184,10 @@ final printerProvider = Provider<Printer>((ref) {
     PrinterKind.bluetooth => BluetoothPrinter(),
     PrinterKind.lan => LanPrinter(),
     PrinterKind.fake =>
-      FakePrinter(directory: ref.watch(receiptDirectoryProvider)),
+      FakePrinter(
+        directory: ref.watch(receiptDirectoryProvider),
+        gallery: ref.watch(receiptGalleryProvider),
+      ),
   };
 });
 

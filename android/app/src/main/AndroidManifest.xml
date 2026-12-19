@@ -13,6 +13,12 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
 
+    <!-- "Save to a file" copies receipt images into Pictures/Lekka. Android 10
+         and later need no permission for that (MediaStore); Android 9 and
+         older need this one, asked for the first time a receipt is saved. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
     <!-- LAN printing over raw TCP on port 9100. Not used for anything else:
          the app has no server, no analytics and no cloud dependency. -->
     <uses-permission android:name="android.permission.INTERNET" />

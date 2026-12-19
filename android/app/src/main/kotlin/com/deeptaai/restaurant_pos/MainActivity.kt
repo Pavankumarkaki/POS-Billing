@@ -7,5 +7,6 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         SppPrintChannel(flutterEngine.dartExecutor.binaryMessenger)
+        ReceiptGalleryChannel(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
     }
 }

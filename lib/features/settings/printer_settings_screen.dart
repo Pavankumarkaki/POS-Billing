@@ -420,7 +420,7 @@ class _KindTile extends StatelessWidget {
         ),
       PrinterKind.fake => (
           'Save to a file',
-          'No printer. Receipts are written as images you can open.',
+          'No printer. Receipts are saved as images in Pictures/Lekka.',
         ),
     };
 
@@ -744,7 +744,8 @@ class _TestOutcome extends StatelessWidget {
           if (ok && result.artefactPath != null) ...[
             const SizedBox(height: AppSpace.xs),
             Text(
-              'Written to ${result.artefactPath}',
+              'Saved to ${result.artefactPath}. Open Gallery or Files to '
+              'see it.',
               style: const TextStyle(fontSize: 12, color: AppColors.muted),
             ),
           ],

@@ -286,9 +286,13 @@ failure offers a retry. You can also carry on and reprint later from Bills:
 nothing is lost and the next sale is never blocked.
 
 **To work out whether it is the app or the printer**, switch to **Save to a
-file**. Each job writes a `.png` of what the app tried to print and a `.bin` of
-the exact bytes it sent, both in the app's documents directory. If the PNG
-looks right, the app is fine and the problem is the printer or its settings.
+file**. Each job saves a `.png` of what the app tried to print to
+**Pictures/Lekka**, where it shows in Gallery (as a "Lekka" album) and in any
+file manager. If the PNG looks right, the app is fine and the problem is the
+printer or its settings. A `.bin` of the exact bytes it would have sent stays in
+the app's private folder; pull it with
+`adb shell run-as com.deeptaai.restaurant_pos ls app_flutter/receipts` when
+needed. On Android 9 and older the first save asks for storage access.
 
 See [HARDWARE_TEST.md](HARDWARE_TEST.md) for the full checklist against real
 hardware. Bluetooth has never been run against a real printer.
