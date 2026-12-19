@@ -142,7 +142,17 @@ void main() {
             lineTotal: c.gross,
           ),
       ],
-      payments: [(mode: PaymentMode.cash, amount: bill.total)],
+      // With a UPI ID set, the sample is a split bill, the case where the
+      // code must ask for the UPI part rather than the total.
+      payments: upi == null
+          ? [(mode: PaymentMode.cash, amount: bill.total)]
+          : [
+              (mode: PaymentMode.cash, amount: Paise.fromRupees(100)),
+              (
+                mode: PaymentMode.upi,
+                amount: Paise(bill.total.value - 10000),
+              ),
+            ],
       cashierName: 'Ravi',
       duplicate: duplicate,
       cancelled: cancelled,
@@ -192,11 +202,20 @@ void main() {
       width: 384,
     );
 
+    // The 2-inch printer actually in use, with the UPI code on a split bill:
+    // the receipt a real phone showed losing every 1, l and I.
+    await write(
+      tester,
+      '11-58mm-upi-split',
+      doc(mode: TaxMode.regular5, upi: 'annapurna@okaxis'),
+      width: 384,
+    );
+
     final pngs = out
         .listSync()
         .whereType<File>()
         .where((f) => f.path.endsWith('.png'))
         .toList();
-    expect(pngs, hasLength(10));
+    expect(pngs, hasLength(11));
   });
 }
